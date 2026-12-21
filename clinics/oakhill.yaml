@@ -1,0 +1,52 @@
+# A made-up clinic whose system has no API. The agent works through the
+# clinic's own web portal with a browser (clinic_agent/emr/portal.py).
+id: oakhill
+name: Oak Hill Pediatrics
+phone: "+15555550200"
+timezone: America/Denver
+greeting: >-
+  Thanks for calling Oak Hill Pediatrics. This is the automated assistant.
+  If this is an emergency, hang up and dial 911. How can I help?
+
+hours:
+  mon: { opens: "08:30", closes: "17:30" }
+  tue: { opens: "08:30", closes: "17:30" }
+  wed: { opens: "08:30", closes: "12:30" }
+  thu: { opens: "08:30", closes: "17:30" }
+  fri: { opens: "08:30", closes: "17:30" }
+  sat: { opens: "09:00", closes: "12:00" }
+  sun: null
+
+emr:
+  kind: portal
+  url: ${PORTAL_URL:-http://localhost:8091}
+  username_env: PORTAL_USERNAME
+  password_env: PORTAL_PASSWORD
+  timeout_seconds: 12
+
+visit_types:
+  - { id: annual_physical, label: well-child check, minutes: 30 }
+  - { id: follow_up, label: follow-up visit, minutes: 15 }
+  - { id: sick_visit, label: sick visit, minutes: 15 }
+
+staff:
+  nurse: { label: triage nurse, numbers: ["+15555550211"] }
+  front_desk: { label: front desk, numbers: ["+15555550221", "+15555550222"] }
+  on_call: { label: on-call pediatrician, numbers: ["+15555550241", "+15555550242"] }
+
+routes:
+  emergency_symptoms: { open: [nurse, front_desk], closed: [on_call] }
+  urgent_symptoms: { open: [nurse, front_desk], closed: [on_call] }
+  clinical_question: { open: [nurse], closed: [on_call] }
+  caller_asked: { open: [front_desk] }
+  upset_caller: { open: [front_desk] }
+  billing_or_records: { open: [front_desk] }
+  new_patient: { open: [front_desk] }
+  identity_problem: { open: [front_desk] }
+  scheduling_problem: { open: [front_desk] }
+  cannot_help: { open: [front_desk] }
+
+ring_seconds: 25
+facts:
+  address: 22 Oak Hill Lane, Fairview
+  what to bring: Insurance card and the child's vaccine record.

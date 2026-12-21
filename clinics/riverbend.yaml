@@ -1,0 +1,58 @@
+# A made-up clinic whose schedule lives in a FHIR R4 server.
+id: riverbend
+name: Riverbend Family Clinic
+phone: "+15555550100"
+timezone: America/Chicago
+greeting: >-
+  Thanks for calling Riverbend Family Clinic. This is the automated assistant.
+  If this is an emergency, hang up and dial 911. How can I help?
+
+hours:
+  mon: { opens: "08:00", closes: "17:00" }
+  tue: { opens: "08:00", closes: "17:00" }
+  wed: { opens: "08:00", closes: "17:00" }
+  thu: { opens: "08:00", closes: "17:00" }
+  fri: { opens: "08:00", closes: "16:00" }
+  sat: null
+  sun: null
+
+emr:
+  kind: fhir
+  url: ${FHIR_URL:-http://localhost:8090/fhir}
+  token_env: FHIR_TOKEN
+  timeout_seconds: 8
+
+visit_types:
+  - { id: annual_physical, label: annual physical, minutes: 30 }
+  - { id: follow_up, label: follow-up visit, minutes: 15 }
+  - { id: sick_visit, label: sick visit, minutes: 15 }
+
+staff:
+  nurse: { label: nurse line, numbers: ["+15555550111", "+15555550112"] }
+  front_desk: { label: front desk, numbers: ["+15555550121"] }
+  billing: { label: billing office, numbers: ["+15555550131"] }
+  on_call: { label: on-call clinician, numbers: ["+15555550141"] }
+
+routes:
+  emergency_symptoms: { open: [nurse, front_desk], closed: [on_call] }
+  urgent_symptoms: { open: [nurse, front_desk], closed: [on_call] }
+  clinical_question: { open: [nurse] }
+  caller_asked: { open: [front_desk] }
+  upset_caller: { open: [front_desk] }
+  billing_or_records: { open: [billing, front_desk] }
+  new_patient: { open: [front_desk] }
+  identity_problem: { open: [front_desk] }
+  scheduling_problem: { open: [front_desk] }
+  cannot_help: { open: [front_desk] }
+
+ring_seconds: 20
+callback:
+  urgent_minutes: 30
+  routine: by the end of the next working day
+
+facts:
+  address: 410 Riverbend Road, Springfield
+  parking: Free parking behind the building, entrance on Mill Street.
+  what to bring: Photo ID, insurance card and a list of current medicines.
+  fasting: For an annual physical with blood work, no food for 8 hours before; water is fine.
+  cancellation policy: Please give 24 hours' notice. There is no fee for the first late cancellation.

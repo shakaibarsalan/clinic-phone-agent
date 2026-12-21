@@ -59,7 +59,10 @@ class Callback:
 
 class Store:
     def __init__(self, path: str | Path = ":memory:"):
-        self.db = sqlite3.connect(path, isolation_level=None)
+        if str(path) != ":memory:":
+            Path(path).touch(mode=0o600)  # transcripts inside: readable by the owner only
+        # One connection, used only from the event loop. Tests drive the app from another thread, one request at a time.
+        self.db = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
 

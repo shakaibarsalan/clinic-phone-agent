@@ -180,6 +180,6 @@ def load_clinic(path: str | Path) -> Clinic:
 
     def fill(m: re.Match[str]) -> str:
         name, _, default = m.group(1).partition(":-")
-        return os.environ.get(name, default)
+        return os.environ.get(name) or default  # an empty value counts as not set, as in a shell
 
     return Clinic.model_validate(yaml.safe_load(re.sub(r"\$\{([^}]+)\}", fill, text)))

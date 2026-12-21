@@ -2,12 +2,14 @@
 
     clinic-agent check clinics/riverbend.yaml
     clinic-agent call clinics/riverbend.yaml --staff no_answer
+    clinic-agent serve clinics/riverbend.yaml
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import logging
 import os
 import sys
 from datetime import datetime, timedelta
@@ -100,6 +102,25 @@ async def simulate(clinic: Clinic, staff: str, db: str) -> int:
     return 0
 
 
+def serve(clinic: Clinic, db: str, port: int) -> int:
+    import uvicorn
+
+    from .app import Service, Settings, create_app
+
+    needed = ("PUBLIC_URL", "TWILIO_AUTH_TOKEN", "STAFF_PASSWORD")
+    if missing := [n for n in needed if not os.environ.get(n)]:
+        raise SetupError(f"set {', '.join(missing)} (see .env.example)")
+    if not os.environ["PUBLIC_URL"].startswith("https://"):
+        raise SetupError("PUBLIC_URL must start with https://")
+    model = build_model()
+    service = Service(clinic, build_emr(clinic, model), model, Store(db), Settings(*(os.environ[n] for n in needed)),
+                      lambda: datetime.now(clinic.tz))
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # it logs whole URLs, and FHIR searches carry birth dates
+    uvicorn.run(create_app(service), host="127.0.0.1", port=port, access_log=False)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     load_env()
     ap = argparse.ArgumentParser(prog="clinic-agent", description=__doc__.splitlines()[0])
@@ -110,9 +131,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("clinic", type=Path)
     p.add_argument("--staff", choices=BEHAVIOURS, default="accepts", help="what happens when staff are rung")
     p.add_argument("--db", default=":memory:")
+    p = sub.add_parser("serve", help="answer real calls through Twilio, and show staff their callbacks at /staff")
+    p.add_argument("clinic", type=Path)
+    p.add_argument("--db", default="calls.db")
+    p.add_argument("--port", type=int, default=8080)
     args = ap.parse_args(argv)
     try:
         clinic = load_clinic(args.clinic)
+        if args.command == "serve":
+            return serve(clinic, args.db, args.port)
         return asyncio.run(check(clinic) if args.command == "check" else simulate(clinic, args.staff, args.db))
     except (ValidationError, SetupError) as exc:
         print(exc, file=sys.stderr)

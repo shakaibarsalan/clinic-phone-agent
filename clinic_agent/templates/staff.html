@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calls to return · {{ clinic.name }}</title>
+<style>
+  :root { color-scheme: light dark; --line: light-dark(#d9dde1, #3a3f45); --soft: light-dark(#5a6570, #a4adb6); --card: light-dark(#fff, #1d2125); --urgent: light-dark(#a3341b, #ff9b80); }
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0; background: light-dark(#f4f6f7, #14171a); }
+  main { max-width: 46rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+  h1 { font-size: 1.35rem; margin: 0; }
+  h2 { font-size: 1rem; margin: 2.25rem 0 .75rem; }
+  .sub, dt, time, summary { color: var(--soft); font-size: .9rem; }
+  article { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.1rem; margin-bottom: .75rem; }
+  .top { display: flex; flex-wrap: wrap; gap: .25rem .9rem; align-items: baseline; }
+  .kind { font-weight: 650; }
+  .pressing .kind { color: var(--urgent); }
+  .about { margin: .5rem 0; font-size: 1.05rem; }
+  q { font-style: italic; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: .1rem .9rem; margin: .6rem 0; }
+  dd { margin: 0; }
+  a { color: inherit; }
+  details p { margin: .3rem 0; font-size: .95rem; }
+  button { font: inherit; padding: .4rem .9rem; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
+  button:hover { border-color: currentColor; }
+  footer { display: flex; justify-content: space-between; gap: 1rem; align-items: start; margin-top: .5rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Calls to return</h1>
+  <p class="sub">{{ clinic.name }}. Most urgent first.</p>
+  {% for c, h in rows %}
+  <article class="{{ 'pressing' if c.urgency != 'routine' }}">
+    <div class="top">
+      <span class="kind">{{ labels[h.reason] if h else 'Callback' }}</span>
+      <span>promised {{ c.promised }}</span>
+      <time datetime="{{ c.created }}">called {{ parse(c.created).astimezone(tz).strftime('%a %H:%M') }}</time>
+    </div>
+    <p class="about">{{ c.about }}</p>
+    {% if h and h.quote %}<p><q>{{ h.quote }}</q></p>{% endif %}
+    <dl>
+      <dt>Number</dt><dd><a href="tel:{{ c.phone }}">{{ c.phone }}</a></dd>
+      <dt>Best time</dt><dd>{{ c.best_time or 'not given' }}</dd>
+      <dt>Caller</dt><dd>{{ h.patient if h and h.patient else 'not identified' }}</dd>
+    </dl>
+    <footer>
+      <details><summary>What was said</summary>
+        {% for who, text in transcript(c.call_id) %}<p><b>{{ who }}:</b> {{ text }}</p>{% endfor %}
+      </details>
+      <form method="post" action="/staff/callbacks/{{ c.id }}/done"><button>Called back</button></form>
+    </footer>
+  </article>
+  {% else %}
+  <p>Nobody is waiting for a call back.</p>
+  {% endfor %}
+
+  <h2>Taken by someone</h2>
+  {% for h in taken %}
+  <article>
+    <div class="top"><span class="kind">{{ labels[h.reason] }}</span><span>{{ h.answered_by }}</span>
+      <time datetime="{{ h.created }}">{{ parse(h.created).astimezone(tz).strftime('%a %H:%M') }}</time></div>
+    <p class="about">{{ h.summary }}</p>
+  </article>
+  {% else %}
+  <p class="sub">None yet.</p>
+  {% endfor %}
+</main>
+</body>
+</html>

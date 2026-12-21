@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block title %}New appointment{% endblock %}
+{% block main %}<h1>{{ s.start.strftime('%m/%d/%Y %I:%M %p') }}, {{ clinicians[s.clinician] }}</h1>{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/slots/{{ s.id }}">{% if move %}<input type="hidden" name="move" value="{{ move }}"><p>Moving {{ move }} to this time.</p><button>{{ L.move }}</button>
+{% else %}<label for="pid">{{ L.patient_id }}</label><input id="pid" name="patient_id">
+<label for="visit">{{ L.visit }}</label><select id="visit" name="visit">{% for v in s.visits %}<option value="{{ v }}">{{ visits[v] }}</option>{% endfor %}</select>
+<label for="notes">{{ L.notes }}</label><input id="notes" name="notes" size="60"><p><button>{{ L.book }}</button> <a href="/schedule">Discard</a></p>{% endif %}</form>{% endblock %}

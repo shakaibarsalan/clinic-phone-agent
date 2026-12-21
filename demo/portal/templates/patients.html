@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block title %}Patients{% endblock %}
+{% block main %}<h1>Patients</h1>{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form><label for="dob">{{ L.dob }}</label><input id="dob" name="dob" value="{{ dob }}"> <button>{{ L.search }}</button></form>
+{% if rows is not none %}<table aria-label="Results"><tr><th>Patient number</th><th>Last name</th><th>First name</th><th>Date of birth</th></tr>
+{% for p in rows %}<tr><td><a href="/patients/{{ p.id }}">{{ p.id }}</a></td><td>{{ p.last }}</td><td>{{ p.first }}</td><td>{{ p.dob.strftime('%m/%d/%Y') }}</td></tr>{% endfor %}</table>
+<p>{{ rows|length }} found</p>{% endif %}{% endblock %}

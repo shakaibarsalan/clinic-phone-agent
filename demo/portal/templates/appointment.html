@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block title %}{{ a.id }}{% endblock %}
+{% block main %}<h1>Appointment {{ a.id }}</h1><table aria-label="Details">
+<tr><th>Patient number</th><td>{{ a.patient.id }}</td></tr><tr><th>Date</th><td>{{ a.start.strftime('%m/%d/%Y') }}</td></tr>
+<tr><th>Time</th><td>{{ a.start.strftime('%I:%M %p') }}</td></tr><tr><th>Clinician</th><td>{{ a.clinician }}</td></tr>
+<tr><th>Visit type</th><td>{{ visits[a.visit] }}</td></tr><tr><th>Status</th><td>{{ a.status }}</td></tr><tr><th>Notes</th><td>{{ a.note }}</td></tr></table>
+{% if a.status == 'booked' %}<p><a href="/schedule?move={{ a.id }}">{{ L.move }}</a></p>
+<form method="post" action="/appointments/{{ a.id }}/cancel"><label for="why">{{ L.notes }}</label><input id="why" name="notes" size="60"><p><button>{{ L.cancel }}</button></p></form>{% endif %}{% endblock %}

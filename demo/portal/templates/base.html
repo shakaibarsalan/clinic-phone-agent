@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>{% block title %}{% endblock %} | ChartDesk</title>
+<style>body{font:15px system-ui;margin:0;color:#1b2430}header{background:#24506b;color:#fff;padding:10px 20px}header a{color:#fff;margin-left:18px}
+main{padding:20px;max-width:860px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #d5dce2;padding:6px 8px;text-align:left}
+label{display:block;margin:10px 0 2px}input,select,button{font:inherit;padding:5px 8px}.error{color:#a02c2c}</style></head>
+<body><header><strong>ChartDesk</strong>{% block nav %}<a href="/patients">{{ L.patients }}</a><a href="/schedule">{{ L.schedule }}</a>{% endblock %}</header>
+<main>{% block main %}{% endblock %}</main></body></html>

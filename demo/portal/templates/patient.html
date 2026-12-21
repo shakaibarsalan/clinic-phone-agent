@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block title %}{{ p.last }}, {{ p.first }}{% endblock %}
+{% block main %}<h1>{{ p.last }}, {{ p.first }}</h1><p>{{ p.id }} · born {{ p.dob.strftime('%m/%d/%Y') }}</p>
+<table aria-label="Appointments"><tr><th>Appointment</th><th>Date</th><th>Time</th><th>Clinician</th><th>Visit type</th><th>Status</th></tr>
+{% for a in rows %}<tr><td><a href="/appointments/{{ a.id }}">{{ a.id }}</a></td><td>{{ a.start.strftime('%m/%d/%Y') }}</td><td>{{ a.start.strftime('%I:%M %p') }}</td>
+<td>{{ a.clinician }}</td><td>{{ visits[a.visit] }}</td><td>{{ a.status }}</td></tr>{% endfor %}</table>{% endblock %}

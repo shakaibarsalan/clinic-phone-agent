@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block title %}Schedule{% endblock %}
+{% block main %}<h1>Schedule</h1>{% if move %}<p>Moving {{ move }}: choose a new time.</p>{% endif %}{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form><label for="day">{{ L.day }}</label><input id="day" name="day" value="{{ day }}">{% if move %}<input type="hidden" name="move" value="{{ move }}">{% endif %} <button>{{ L.show_day }}</button></form>
+{% if day and not error %}<table aria-label="Day"><tr><th>Time</th><th>Clinician</th><th>Visit types</th><th>State</th></tr>
+{% for s in rows %}<tr><td>{{ s.start.strftime('%I:%M %p') }}</td><td>{{ clinicians[s.clinician] }}</td>
+<td>{% for v in s.visits %}{{ visits[v] }}{{ ', ' if not loop.last }}{% endfor %}</td>
+<td>{% if s.free %}<a href="/slots/{{ s.id }}{{ '?move=' ~ move if move }}">Open</a>{% else %}Taken{% endif %}</td></tr>{% endfor %}</table>{% endif %}{% endblock %}

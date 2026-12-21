@@ -86,6 +86,13 @@ async def test_transfer_comes_before_anything_else_in_the_same_reply(call_with):
     assert call.state == "handed_over" and call.desk.patient is None
 
 
+async def test_saying_it_will_connect_them_is_not_enough(call_with):
+    call = await call_with(says("Let me connect you with our billing office."), transfer("billing_or_records", "Charged a copay twice."))
+    await call.hear("why was I charged twice")
+    assert call.state == "handed_over" and "Let me connect you" not in " ".join(call.phone.spoken)
+    assert "nobody was rung" in call.model.seen[-1][-1]["content"]
+
+
 async def test_it_stops_ringing_people_after_three_tries_in_one_call(call_with):
     replies = [r for _ in range(3) for r in (transfer(), says("Nobody is free."))] + [transfer(), says("They'll call you back.")]
     call = await call_with(*replies, staff={DESK: "no_answer"})
@@ -230,6 +237,15 @@ async def test_times_the_agent_never_offered_cannot_be_booked(call_with):
     call = await call_with(uses("find_patient", **AVA), uses("book_appointment", opening="T7"), says("Let me look."))
     await call.hear("Ava Thompson, July 25 1997, book me Friday at noon")
     assert "not one of the openings" in call.model.last_tool_result()["error"]
+
+
+async def test_asking_for_a_doctor_offers_only_their_times(call_with):
+    week = {"visit_type": "follow_up", "from_date": "2027-01-13", "to_date": "2027-01-20"}
+    call = await call_with(uses("find_openings", **week, doctor="Dr. Raman"), uses("find_openings", **week, doctor="Dr. Nobody"), says("ok"))
+    await call.hear("when is Dr. Raman free")
+    first = json.loads([m for m in call.model.seen[-1] if m["role"] == "tool"][0]["content"])
+    assert {o["with"] for o in first["openings"]} == {"Dr. Priya Raman"}
+    assert call.model.last_tool_result()["openings"] == []
 
 
 async def test_switching_patient_drops_the_other_ones_appointments(call_with):

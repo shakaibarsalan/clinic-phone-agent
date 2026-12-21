@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any, Literal
@@ -32,6 +33,8 @@ log = logging.getLogger(__name__)
 MAX_STEPS = 8  # model replies per caller turn
 MAX_HANDOFFS = 3  # tries at reaching a person in one call; emergencies don't count
 FILLER_AFTER = 1.5  # seconds of silence before saying we're still here
+PROMISE = re.compile(r"\b(?:connect|transfer|put) you (?:to|with|through|over)\b|\b(?:get|find) (?:you )?(?:someone|somebody|a person|a nurse)\b"
+                     r"|\btransferring you\b|\bplease hold\b", re.I)
 
 State = Literal["talking", "away", "handed_over", "ended"]
 
@@ -86,6 +89,17 @@ class Call:
             await self._after_no_answer(handoff, self._waiting_tool)
             await self._answer(None)
 
+    def taken_over(self) -> None:
+        """Staff took the call through the carrier."""
+        self.state = "handed_over"
+        self.store.end_call(self.id, "handed over", self.clock())
+
+    def lost_line(self) -> Handoff:
+        """The speech session broke while the caller was still there. Open a handoff so staff can be rung."""
+        self.state, lines = "away", self._caller_lines()
+        return self.handoffs.open(call_id=self.id, reason="cannot_help", summary="The phone agent lost its connection during this call.",
+                                  quote=lines[-1] if lines else "", decided_by="system", patient="", caller=self.caller)
+
     def hung_up(self) -> None:
         if self.state in ("talking", "away"):
             self.state = "ended"
@@ -99,6 +113,7 @@ class Call:
             await self.phone.say(text)
 
     async def _answer(self, flag: RedFlag | None) -> None:
+        reminded = False
         for _ in range(MAX_STEPS):
             try:
                 reply = await self.model.reply([{"role": "system", "content": self.system}, *self.messages], self.tools)
@@ -117,6 +132,13 @@ class Call:
                     self.messages.pop()
                     await self._take_over("scheduling_problem", self._unconfirmed_summary(), "system", None)
                     return
+                if PROMISE.search(reply.text) and not reminded:
+                    # Said it would get someone, but rang nobody. The caller would be left waiting.
+                    self.messages.pop()
+                    self._note({"nobody was rung": "you said you would get a person but did not call transfer_to_person",
+                                "next": "call transfer_to_person now, or answer without promising a person"})
+                    reminded = True
+                    continue
                 await self._say(reply.text)
                 return
             if await self._run_tools(reply.tool_calls, reply.text, flag):
@@ -171,6 +193,9 @@ class Call:
 
     def _result(self, tool_call_id: str, content: dict[str, Any]) -> None:
         self.messages.append({"role": "tool", "tool_call_id": tool_call_id, "content": json.dumps(content)})
+
+    def _note(self, content: dict[str, Any]) -> None:
+        self.messages.append({"role": "user", "content": f"[note from the phone system, not the caller] {json.dumps(content)}"})
 
     # Getting a person
 
@@ -248,7 +273,7 @@ class Call:
         if tool_call_id:
             self._result(tool_call_id, note)
         else:
-            self.messages.append({"role": "user", "content": f"[note from the phone system, not the caller] {json.dumps(note)}"})
+            self._note(note)
 
     def _save_callback(self, raw: dict[str, Any]) -> dict[str, Any]:
         try:

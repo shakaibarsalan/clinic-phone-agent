@@ -51,6 +51,7 @@ class FindOpenings(Args):
     from_date: date = Field(description="YYYY-MM-DD")
     to_date: date = Field(description="YYYY-MM-DD")
     part_of_day: Literal["any", "morning", "afternoon"] = "any"
+    doctor: str = Field(default="", description="Only if the caller asked for one, such as Dr. Shaw")
 
 
 class Book(Args):
@@ -190,13 +191,16 @@ class Desk:
         rows = await self.emr.openings(a.visit_type, start, end) if end > start else []
         if a.part_of_day != "any":
             rows = [o for o in rows if (o.start.astimezone(self.clinic.tz).hour < 12) == (a.part_of_day == "morning")]
+        if a.doctor:
+            wanted = a.doctor.split()[-1].lower()
+            rows = [o for o in rows if wanted in o.clinician.lower().split()]
         picked: list[Opening] = []
         for o in rows:
             same_day = [p for p in picked if p.start.date() == o.start.date()]
             if len(picked) < 4 and len(same_day) < 2 and all(p.start != o.start for p in picked):
                 picked.append(o)
         if not picked:
-            return {"openings": [], "next": "say nothing is free then and offer to look at other days"}
+            return {"openings": [], "next": "say nothing is free then and offer to look at other days" + (" or another doctor" if a.doctor else "")}
         out = []
         for o in picked:
             key = next((k for k, v in self.openings.items() if v == o), None) or f"T{len(self.openings) + 1}"

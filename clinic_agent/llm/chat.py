@@ -159,3 +159,9 @@ class Record:
             with self.path.open("a") as fh:
                 fh.write(json.dumps(self.rows[key], ensure_ascii=False) + "\n")
         return Reply(self.rows[key]["message"], self.rows[key]["usage"])
+
+    def drop_unused(self) -> None:
+        """Rewrite the file with only the replies this run needed."""
+        self.rows = {k: v for k, v in self.rows.items() if k in self.used}
+        lines = [{"meta": self.meta}, *self.rows.values()]
+        self.path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in lines))

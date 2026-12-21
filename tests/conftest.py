@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 import httpx
 import pytest
 import uvicorn
+from playwright.async_api import async_playwright
 
 from clinic_agent.call import Call
 from clinic_agent.config import load_clinic
@@ -61,11 +62,19 @@ async def fhir(data):
     await emr.aclose()
 
 
+@pytest.fixture(scope="session")
+async def browser():
+    async with async_playwright() as p:
+        chromium = await p.chromium.launch()
+        yield chromium
+        await chromium.close()
+
+
 @pytest.fixture
-async def portal(data):
+async def portal(data, browser):
     app = create_portal(data)
     async with serve(app) as url:
-        emr = PortalEmr(url, username="demo", password="demo", tz=TZ, timeout=6)
+        emr = PortalEmr(url, username="demo", password="demo", tz=TZ, timeout=6, browser=browser)
         emr.server = app
         yield emr
         await emr.aclose()

@@ -57,7 +57,7 @@ async def test_a_slot_taken_in_the_meantime_is_refused(emr, week):
 
 async def test_reschedule_moves_it_and_frees_the_old_time(emr, week):
     [appt] = await emr.appointments("pat-lopez", NOW)
-    new = [s for s in await emr.openings("follow_up", *week) if s.start > appt.start][0]
+    new = [s for s in await emr.openings("follow_up", appt.start, week[1]) if s.start > appt.start][0]
     moved = await emr.reschedule(appt, new)
     assert (moved.id, moved.start, moved.clinician) == (appt.id, new.start, new.clinician)
     again = await emr.openings("follow_up", appt.start, appt.start + timedelta(minutes=5))

@@ -66,7 +66,7 @@ class PortalEmr:
     name = "portal"
 
     def __init__(self, url: str, *, username: str, password: str, tz: ZoneInfo, timeout: float = 12.0,
-                 finder: ControlFinder | None = None, at_once: int = 4):
+                 finder: ControlFinder | None = None, at_once: int = 4, browser: Browser | None = None):
         self.url = url.rstrip("/")
         self.username, self.password = username, password
         self.tz = tz
@@ -77,16 +77,20 @@ class PortalEmr:
         self._start_lock = asyncio.Lock()
         self._login_lock = asyncio.Lock()
         self._playwright = None
-        self._browser: Browser | None = None
+        self._browser = browser  # share one between clinics, each with its own cookies; it stays open after aclose
+        self._shared = browser is not None
         self._context: BrowserContext | None = None
 
     # Browser
 
     async def _ready(self) -> BrowserContext:
         async with self._start_lock:
-            if self._browser is None or not self._browser.is_connected():
+            if not self._shared and (self._browser is None or not self._browser.is_connected()):
                 self._playwright = self._playwright or await async_playwright().start()
                 self._browser = await self._playwright.chromium.launch()
+                self._context = None
+            if self._context is None:
+                assert self._browser
                 self._context = await self._browser.new_context()
                 await self._context.route("**/*", lambda route: route.abort()
                                           if route.request.resource_type in ("image", "font", "media") else route.continue_())
@@ -94,7 +98,9 @@ class PortalEmr:
         return self._context
 
     async def aclose(self) -> None:
-        if self._browser:
+        if self._context:
+            await self._context.close()
+        if self._browser and not self._shared:
             await self._browser.close()
         if self._playwright:
             await self._playwright.stop()

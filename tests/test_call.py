@@ -237,6 +237,18 @@ async def test_nothing_about_a_patient_before_identity_is_checked(call_with):
     assert "find_patient" in call.model.last_tool_result()["error"]
 
 
+async def test_asking_twice_does_not_replace_the_read_back(call_with, fhir):
+    """The tool said "not yet", the model never read the details out, and the caller said something else."""
+    call = await call_with(uses("find_patient", **AVA), uses("find_openings", **FOLLOW_UP), uses("book_appointment", opening="T1"),
+                           says("Shall I go ahead?"), uses("book_appointment", opening="T1"), says("Wednesday at 9, is that right?"),
+                           uses("book_appointment", opening="T1"), says("You're booked."))
+    await call.hear("Ava Thompson, July 25 1997, follow-up tomorrow")
+    await call.hear("go ahead with what?")
+    assert await fhir.appointments("pat-thompson", NOW) == []
+    await call.hear("yes")
+    assert len(await fhir.appointments("pat-thompson", NOW)) == 1
+
+
 async def test_a_change_needs_a_read_back_and_a_new_answer_from_the_caller(call_with, fhir):
     call = await call_with(
         uses("find_patient", **AVA), uses("find_openings", visit_type="follow_up", from_date="2027-01-13", to_date="2027-01-13"),

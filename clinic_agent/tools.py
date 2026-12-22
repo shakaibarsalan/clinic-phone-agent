@@ -130,8 +130,7 @@ class Desk:
     openings: dict[str, Opening] = field(default_factory=dict)
     appointments: dict[str, Appointment] = field(default_factory=dict)
     heard: str = ""  # what the agent said just before the caller's latest words
-    read_back: dict[tuple[str, ...], int] = field(default_factory=dict)
-    waiting: str = ""  # what has been read back but not saved: "booked", "moved" or "cancelled"
+    waiting: str = ""  # what was asked for but not saved yet: "booked", "moved" or "cancelled"
     unconfirmed: str = ""  # set when a change may or may not have been saved; a person has to look
 
     async def run(self, name: str, raw: dict[str, Any]) -> dict[str, Any]:
@@ -167,14 +166,12 @@ class Desk:
         visit = self.clinic.visit_type(visit_id)
         return visit.label if visit else "visit"
 
-    def _not_agreed(self, done: str, what: str, *change: str, to: Opening | Appointment, old: Appointment | None = None) -> dict[str, Any] | None:
+    def _not_agreed(self, done: str, what: str, *, to: Opening | Appointment, old: Appointment | None = None) -> dict[str, Any] | None:
         """None if the caller has just heard this change and answered. Otherwise what to read back, with nothing saved."""
         tz = self.clinic.tz
-        if self.read_back.get(change, self.turn) < self.turn or was_read_out(
-                self.heard, to.start.astimezone(tz), now=self.clock().astimezone(tz),
-                others=(old.start.astimezone(tz),) if old else (), doctors=(to.clinician, old.clinician if old else "")):
+        if was_read_out(self.heard, to.start.astimezone(tz), now=self.clock().astimezone(tz),
+                        others=(old.start.astimezone(tz),) if old else (), doctors=(to.clinician, old.clinician if old else "")):
             return None
-        self.read_back[change] = self.turn
         self.waiting = done
         return {"status": f"NOT {done} yet", "read_back": what,
                 "next": f"read this back and ask if it is right; after they say yes, call this tool again, and only then is it {done}"}
@@ -239,7 +236,7 @@ class Desk:
         if not opening:
             return {"error": "that is not one of the openings you offered; use find_openings"}
         what = f"{self._visit(opening.visit_type)} for {self.patient.first_name} {self.patient.last_name} on {self._said(opening.start)} with {opening.clinician}"
-        if ask_first := self._not_agreed("booked", what, self.patient.id, opening.id, to=opening):
+        if ask_first := self._not_agreed("booked", what, to=opening):
             return ask_first
         made = await self.emr.book(self.patient.id, opening, re.sub(r"\s+", " ", a.about))
         return self._saved("booked", made.id, what)
@@ -251,7 +248,7 @@ class Desk:
         if not opening:
             return {"error": "that is not one of the openings you offered; use find_openings"}
         what = f"{self._visit(current.visit_type)} from {self._said(current.start)} to {self._said(opening.start)} with {opening.clinician}"
-        if ask_first := self._not_agreed("moved", what, current.id, opening.id, to=opening, old=current):
+        if ask_first := self._not_agreed("moved", what, to=opening, old=current):
             return ask_first
         moved = await self.emr.reschedule(current, opening)
         self.appointments[a.appointment] = moved
@@ -262,7 +259,7 @@ class Desk:
         if not self.patient or not current:
             return {"error": "use list_appointments first and pass one of its ids"}
         what = f"{self._visit(current.visit_type)} on {self._said(current.start)} with {current.clinician}"
-        if ask_first := self._not_agreed("cancelled", what, current.id, to=current):
+        if ask_first := self._not_agreed("cancelled", what, to=current):
             return ask_first
         gone = await self.emr.cancel(current, a.why or "cancelled by phone")
         del self.appointments[a.appointment]

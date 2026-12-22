@@ -10,6 +10,7 @@ MINUTES = {"fifteen": 15, "thirty": 30, "forty five": 45, "forty-five": 45}
 AFTER = r"(?=\s*(?:o'?clock|[ap]\.?\s?m\b|in the (?:morning|afternoon)))"
 CLOCK = re.compile(r"\b(\d{1,2}):(\d{2})\b")
 HOUR_ONLY = re.compile(rf"(?<![:\d])(\d{{1,2}}){AFTER}")
+BARE = re.compile(rf"\b(?:at|or|and) (?:(\d{{1,2}})(?![:\d])|({'|'.join(HOURS)})\b(?!\s+(?:{'|'.join(MINUTES)})))")  # "at 9", "9 or 10"
 DOCTOR = re.compile(r"\b(?:dr\.?|doctor) (\w+)")
 IN_WORDS = re.compile(rf"\b({'|'.join(HOURS)})(?:\s+({'|'.join(MINUTES)})\b|{AFTER})")
 
@@ -24,6 +25,9 @@ def times_in(text: str) -> set[tuple[int, int]]:
     low = text.lower().replace("\u2019", "'")
     found = {(int(h) % 12, int(m)) for h, m in CLOCK.findall(low)}
     found |= {(int(h) % 12, 0) for h in HOUR_ONLY.findall(low)}
+    if re.search(r"\bnoon\b", low):
+        found.add((0, 0))
+    found |= {((int(digits) if digits else HOURS.index(word) + 1) % 12, 0) for digits, word in BARE.findall(low)}
     return found | {((HOURS.index(h) + 1) % 12, MINUTES.get(m, 0)) for h, m in IN_WORDS.findall(low)}
 
 

@@ -28,7 +28,7 @@ async def test_the_person_hears_the_summary_before_the_caller_is_connected(call_
     await call.hear("I want to know why was I charged twice")
     [(number, heard)] = call.phone.whispers
     assert number == "+15555550131"  # billing, not the front desk
-    assert heard == ("Riverbend Family Clinic phone agent. Billing or records. Caller: Maria Lopez, identity checked. "
+    assert heard == ("Riverbend Family Clinic phone agent with a call for you. Billing or records. Caller: Maria Lopez, identity checked. "
                      'Asking about a bill from December. In their words: "why was I charged twice"')
     assert (call.state, call.phone.connected_to) == ("handed_over", number)
     [h] = call.store.handoffs()
@@ -44,9 +44,10 @@ async def test_rings_the_next_person_until_someone_accepts(call_with):
 
 
 async def test_voicemail_is_not_an_answer(call_with):
-    call = await call_with(transfer(), says("Someone will call you back by the end of the next working day. Is this number best?"),
+    call = await call_with(transfer(summary="Going through a divorce."), says("Someone will call you back. Is this number best?"),
                            staff={DESK: "voicemail"})
     await call.hear("Can I talk to somebody")
+    assert call.phone.whispers == [(DESK, "Riverbend Family Clinic phone agent with a call for you. Caller asked for a person.")]
     assert call.store.attempts(1) == [(DESK, "not_accepted")]
     assert call.state == "talking" and call.phone.connected_to is None
 

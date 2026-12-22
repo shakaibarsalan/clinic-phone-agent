@@ -59,10 +59,14 @@ class Line:
             ws.send_json({"type": "prompt", "voicePrompt": words, "last": True})
             return self.until_end(ws)
 
-    def ring(self, dial):
-        """Follow a <Dial> to the staff side. Returns what they hear and where their keypress goes."""
+    def ring(self, dial, voicemail=False):
+        """Follow a <Dial> to the staff side. Returns everything played there, and where the last keypress goes."""
         heard = self.twiml(dial.find("Dial/Number").get("url"))
-        return " ".join(s.text for s in heard.iter("Say")), heard.find("Gather").get("action")
+        said = [s.text for s in heard.iter("Say")]
+        if not voicemail:
+            heard = self.twiml(heard.find("Gather").get("action"), Digits="1")
+            said += [s.text for s in heard.iter("Say")]
+        return " ".join(said), heard.find("Gather").get("action")
 
 
 @pytest.fixture
@@ -83,7 +87,7 @@ def test_our_signature_matches_twilios_library():
     assert twilio.signature(TOKEN, url, form) == RequestValidator(TOKEN).compute_signature(url, form)
 
 
-@pytest.mark.parametrize("path", ["voice", "after-agent", "status", "whisper?handoff=1&n=0", "accept?handoff=1&n=0", "dial-result?handoff=1&n=0"])
+@pytest.mark.parametrize("path", ["voice", "after-agent", "status", "whisper?handoff=1&n=0", "summary?handoff=1&n=0", "accept?handoff=1&n=0", "dial-result?handoff=1&n=0"])
 def test_unsigned_requests_are_refused(line, path):
     assert line().post(f"/twilio/{path}", sign=False).status_code == 403
 
@@ -106,7 +110,8 @@ def test_staff_hear_the_summary_and_press_1_before_the_caller_is_joined(line):
     dial = ln.twiml("/twilio/after-agent", HandoffData=json.dumps(data), SessionStatus="ended")
     assert dial.find("Dial/Number").text == NURSE_1
     heard, accept = ln.ring(dial)
-    assert "Urgent symptoms. Caller not identified yet. Fever of 103 for three days." in heard and heard.endswith("Press 1 to take this call.")
+    assert heard == ("Riverbend Family Clinic phone agent with a call for you. Urgent symptoms. Press 1 to hear about the caller. "
+                     "Caller not identified yet. Fever of 103 for three days. Press 1 to take this call.")
     assert list(ln.twiml(accept, Digits="1")) == []  # empty TwiML joins the calls
     [h] = ln.service.store.handoffs()
     assert (h.status, h.answered_by) == ("connected", "nurse line")
@@ -126,7 +131,8 @@ def test_voicemail_and_no_answer_move_on_then_the_agent_comes_back(line):
     for status in ("completed", "no-answer", "busy"):  # voicemail picked up, then no answer, then the front desk is busy
         rung.append(twiml.find("Dial/Number").text)
         if status == "completed":
-            ln.ring(twiml)  # voicemail plays the whisper and never presses 1
+            recorded, _ = ln.ring(twiml, voicemail=True)
+            assert "Fever" not in recorded  # nothing about the caller is left on a voicemail
         twiml = ln.twiml(twiml.find("Dial").get("action"), DialCallStatus=status)
     assert rung == [NURSE_1, NURSE_2, DESK]
     assert ln.service.store.attempts(1) == [(NURSE_1, "not_accepted"), (NURSE_2, "no_answer"), (DESK, "busy")]
@@ -180,6 +186,18 @@ def test_the_speech_session_failing_rings_a_person(line):
         ws.receive_json()
     assert ln.twiml("/twilio/after-agent", SessionStatus="failed").find("Dial/Number").text == DESK
     assert ln.service.store.handoffs()[0].quote == "I need a physical"
+
+
+def test_a_restart_in_the_middle_of_talking_rings_a_person(line):
+    ln = line(says("What day suits you?"))
+    with ln.socket() as ws:
+        ln.setup(ws)
+        ws.send_json({"type": "prompt", "voicePrompt": "I need a physical", "last": True})
+        ws.receive_json()
+    ln.service.calls.clear()
+    dial = ln.twiml("/twilio/after-agent", SessionStatus="failed")
+    assert dial.find("Dial/Number").text == DESK
+    assert "restarted" in ln.ring(dial)[0]
 
 
 def test_a_restart_during_ringing_still_ends_with_a_callback(line):

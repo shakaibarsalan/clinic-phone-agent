@@ -10,6 +10,7 @@ webhook request per step):
 
 The person who picks up hears the summary first and has to accept. A call that
 is answered but not accepted (voicemail, a child, a pocket) counts as no answer.
+The summary is only read out after a keypress, so it is never left on a voicemail.
 """
 
 from __future__ import annotations
@@ -92,8 +93,12 @@ class Handoffs:
             return ""
         return "I'll get someone on the line for you. Please hold."
 
-    def whisper(self, handoff: Handoff) -> str:
-        """What the staff member hears before the caller is connected."""
+    def opening(self, handoff: Handoff) -> str:
+        """The first thing whoever answers hears. It may be a voicemail, so nothing about the caller is in it."""
+        return f"{self.clinic.name} phone agent with a call for you. {REASON_LABELS[handoff.reason]}."
+
+    def summary(self, handoff: Handoff) -> str:
+        """What the staff member hears once they have pressed a key, before the caller is connected."""
         who = f"Caller: {handoff.patient}." if handoff.patient else "Caller not identified yet."
         quote = f' In their words: "{handoff.quote}"' if handoff.quote else ""
-        return f"{self.clinic.name} phone agent. {REASON_LABELS[handoff.reason]}. {who} {handoff.summary}{quote}"
+        return f"{who} {handoff.summary}{quote}"

@@ -19,7 +19,7 @@ class SimulatedPhone:
         self.default = default
         self.on_say = on_say
         self.spoken: list[str] = []
-        self.whispers: list[tuple[str, str]] = []  # number, what they heard before accepting
+        self.whispers: list[tuple[str, str]] = []  # number, what was played there before connecting
         self.connected_to: str | None = None
         self.hung_up = False
 
@@ -33,7 +33,8 @@ class SimulatedPhone:
             _, number = target
             behaviour = self.staff.get(number, self.default)
             if behaviour in ("accepts", "declines", "voicemail"):
-                self.whispers.append((number, self.handoffs.whisper(handoff)))
+                pressed_a_key = behaviour != "voicemail"
+                self.whispers.append((number, self.handoffs.opening(handoff) + (f" {self.handoffs.summary(handoff)}" if pressed_a_key else "")))
             result = {"accepts": ACCEPTED, "declines": "declined", "voicemail": "not_accepted"}.get(behaviour, behaviour)
             if self.handoffs.result(handoff, number, result):
                 self.connected_to = number

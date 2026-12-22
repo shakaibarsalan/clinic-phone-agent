@@ -3,9 +3,10 @@
 ConversationRelay does the speech both ways and talks to us over a websocket in
 text. To ring staff, the websocket session ends with the handoff id; Twilio then
 asks /twilio/after-agent what to do and we answer with <Dial>, one staff number
-per request. The person who picks up hears the summary and must press 1. Their
-keypress, not Twilio's call status, is what counts as an answer, so voicemail
-never takes a call. If nobody presses 1, the caller is reconnected to the agent.
+per request. The person who picks up presses 1 to hear the summary and 1 again to
+take the call. That keypress, not Twilio's call status, is what counts as an
+answer, so voicemail never takes a call and never records the summary. If nobody
+takes it, the caller is reconnected to the agent.
 
 Written against Twilio's documentation and tested with simulated requests.
 It has not been run on a real phone number.
@@ -52,10 +53,10 @@ def dial(*, number: str, seconds: int, caller_id: str, whisper_url: str, result_
                      f"<Number url={quoteattr(whisper_url)}>{escape(number)}</Number></Dial>")
 
 
-def whisper(text: str, accept_url: str) -> str:
+def ask_for_1(text: str, then: str, next_url: str) -> str:
     """Played to the staff member only. No keypress means no connection."""
-    said = f"<Say>{escape(text)}</Say><Say>Press 1 to take this call.</Say>"
-    return _response(f'<Gather numDigits="1" timeout="10" action={quoteattr(accept_url)}>{said}</Gather>', "<Hangup/>")
+    said = f"<Say>{escape(text)}</Say><Say>Press 1 to {escape(then)}.</Say>"
+    return _response(f'<Gather numDigits="1" timeout="10" action={quoteattr(next_url)}>{said}</Gather>', "<Hangup/>")
 
 
 def connected() -> str:

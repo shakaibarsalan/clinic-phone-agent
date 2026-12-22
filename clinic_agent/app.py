@@ -99,6 +99,8 @@ def create_app(service: Service) -> FastAPI:
 
     @app.websocket("/twilio/relay")
     async def relay(ws: WebSocket):
+        # Twilio signs this request too, but its docs don't say in which form the URL is signed.
+        # wss:// is an assumption, and the first thing to check on a real number.
         url = cfg.public_url.rstrip("/").replace("https://", "wss://", 1) + "/twilio/relay"
         if not twilio.signed(cfg.twilio_auth_token, url, None, ws.headers.get("x-twilio-signature")):
             await ws.close(code=1008)
@@ -144,10 +146,14 @@ def create_app(service: Service) -> FastAPI:
         data = json.loads(form.get("HandoffData") or "{}")
         if handoff_id := data.get("handoff"):
             return ring_next(handoff_id, form["CallSid"])
-        call = service.calls.get(form["CallSid"])
-        if call and call.state == "talking" and form.get("SessionStatus") == "failed":
-            # The speech session broke, not the caller. Find them a person rather than dropping the call.
-            return ring_next(call.lost_line().id, call.id)
+        if form.get("SessionStatus") == "failed":
+            # The speech session broke or we restarted, but the caller is still there. Find them a person.
+            sid, call = form["CallSid"], service.calls.get(form["CallSid"])
+            if call and call.state == "talking":
+                return ring_next(call.lost_line().id, sid)
+            if not call and store.outcome(sid) is None:
+                return ring_next(handoffs.open(call_id=sid, reason="cannot_help", summary="The phone agent restarted during this call.", quote="",
+                                               decided_by="system", patient="", caller=form["From"]).id, sid)
         return xml(twilio.hang_up())
 
     @app.post("/twilio/status")
@@ -164,9 +170,16 @@ def create_app(service: Service) -> FastAPI:
         return Response(status_code=204)
 
     @app.post("/twilio/whisper")
-    async def play_whisper(request: Request, handoff: int, n: int):
+    async def whisper(request: Request, handoff: int, n: int):
         await from_twilio(request)
-        return xml(twilio.whisper(handoffs.whisper(store.handoff(handoff)), link("/twilio/accept", handoff=handoff, n=n)))
+        return xml(twilio.ask_for_1(handoffs.opening(store.handoff(handoff)), "hear about the caller", link("/twilio/summary", handoff=handoff, n=n)))
+
+    @app.post("/twilio/summary")
+    async def summary(request: Request, handoff: int, n: int):
+        form = await from_twilio(request)
+        if form.get("Digits") != "1":
+            return xml(twilio.hang_up())
+        return xml(twilio.ask_for_1(handoffs.summary(store.handoff(handoff)), "take this call", link("/twilio/accept", handoff=handoff, n=n)))
 
     @app.post("/twilio/accept")
     async def accept(request: Request, handoff: int, n: int):

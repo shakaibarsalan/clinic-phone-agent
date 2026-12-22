@@ -2,8 +2,8 @@
 
 Three rules are enforced here in code, whatever the model does:
 - nothing about a patient is read or changed before find_patient has succeeded;
-- a change is only saved if the same change was read back in an earlier turn,
-  so the caller has had the chance to say no;
+- a change is only saved if the caller heard its day and time, and no other
+  time, just before they answered;
 - times come from openings this call has offered, never from the model.
 """
 
@@ -29,7 +29,7 @@ from .emr.base import (
     Patient,
     WriteNotConfirmed,
 )
-from .handoff import spoken_time
+from .spoken import spoken_time, was_read_out
 from .store import Store
 
 log = logging.getLogger(__name__)
@@ -103,9 +103,9 @@ def tool_specs(clinic: Clinic) -> list[dict[str, Any]]:
         _tool("find_patient", "Check who the patient is. Needed before anything about appointments.", FindPatient),
         _tool("find_openings", "Free appointment times for a kind of visit.", FindOpenings),
         _tool("list_appointments", "The patient's upcoming appointments.", ListAppointments),
-        _tool("book_appointment", "Book one of the openings you offered. The first call saves nothing and returns the details to read back; the second, after the caller says yes, books it.", Book),
-        _tool("move_appointment", "Move an existing appointment to one of the openings you offered. The first call saves nothing and returns the details to read back; the second, after the caller says yes, moves it.", Move),
-        _tool("cancel_appointment", "Cancel an existing appointment. The first call saves nothing and returns the details to read back; the second, after the caller says yes, cancels it.", Cancel),
+        _tool("book_appointment", "Book one of the openings you offered, once you have read back its day and time and the caller has said yes.", Book),
+        _tool("move_appointment", "Move an existing appointment to one of the openings you offered, once you have read back the new day and time and the caller has said yes.", Move),
+        _tool("cancel_appointment", "Cancel an existing appointment, once you have read back its day and time and the caller has said yes.", Cancel),
         _tool("transfer_to_person", "Get a person on the line now. They hear your summary before they are connected.", Transfer),
         _tool("save_callback_details", "After nobody picked up: the number, time and subject for the call back.", CallbackDetails),
         _tool("end_call", "Hang up after you have said goodbye and the caller has nothing else.", EndCall),
@@ -129,6 +129,7 @@ class Desk:
     failed_lookups: int = 0
     openings: dict[str, Opening] = field(default_factory=dict)
     appointments: dict[str, Appointment] = field(default_factory=dict)
+    heard: str = ""  # what the agent said just before the caller's latest words
     read_back: dict[tuple[str, ...], int] = field(default_factory=dict)
     waiting: str = ""  # what has been read back but not saved: "booked", "moved" or "cancelled"
     unconfirmed: str = ""  # set when a change may or may not have been saved; a person has to look
@@ -166,9 +167,11 @@ class Desk:
         visit = self.clinic.visit_type(visit_id)
         return visit.label if visit else "visit"
 
-    def _first_call(self, done: str, what: str, *change: str) -> dict[str, Any] | None:
-        """None if this exact change was read back in an earlier turn. Otherwise what to read back, with nothing saved."""
-        if self.read_back.get(change, self.turn) < self.turn:
+    def _not_agreed(self, done: str, what: str, *change: str, at: datetime, others: tuple[datetime, ...] = ()) -> dict[str, Any] | None:
+        """None if the caller has just heard this change and answered. Otherwise what to read back, with nothing saved."""
+        tz = self.clinic.tz
+        if self.read_back.get(change, self.turn) < self.turn or was_read_out(
+                self.heard, at.astimezone(tz), now=self.clock().astimezone(tz), others=tuple(o.astimezone(tz) for o in others)):
             return None
         self.read_back[change] = self.turn
         self.waiting = done
@@ -235,8 +238,8 @@ class Desk:
         if not opening:
             return {"error": "that is not one of the openings you offered; use find_openings"}
         what = f"{self._visit(opening.visit_type)} for {self.patient.first_name} {self.patient.last_name} on {self._said(opening.start)} with {opening.clinician}"
-        if first := self._first_call("booked", what, self.patient.id, opening.id):
-            return first
+        if ask_first := self._not_agreed("booked", what, self.patient.id, opening.id, at=opening.start):
+            return ask_first
         made = await self.emr.book(self.patient.id, opening, re.sub(r"\s+", " ", a.about))
         return self._saved("booked", made.id, what)
 
@@ -247,8 +250,8 @@ class Desk:
         if not opening:
             return {"error": "that is not one of the openings you offered; use find_openings"}
         what = f"{self._visit(current.visit_type)} from {self._said(current.start)} to {self._said(opening.start)} with {opening.clinician}"
-        if first := self._first_call("moved", what, current.id, opening.id):
-            return first
+        if ask_first := self._not_agreed("moved", what, current.id, opening.id, at=opening.start, others=(current.start,)):
+            return ask_first
         moved = await self.emr.reschedule(current, opening)
         self.appointments[a.appointment] = moved
         return self._saved("moved", moved.id, what)
@@ -258,8 +261,8 @@ class Desk:
         if not self.patient or not current:
             return {"error": "use list_appointments first and pass one of its ids"}
         what = f"{self._visit(current.visit_type)} on {self._said(current.start)} with {current.clinician}"
-        if first := self._first_call("cancelled", what, current.id):
-            return first
+        if ask_first := self._not_agreed("cancelled", what, current.id, at=current.start):
+            return ask_first
         gone = await self.emr.cancel(current, a.why or "cancelled by phone")
         del self.appointments[a.appointment]
         return self._saved("cancelled", gone.id, what)

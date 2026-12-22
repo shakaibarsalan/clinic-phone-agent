@@ -252,18 +252,63 @@ async def test_a_change_needs_a_read_back_and_a_new_answer_from_the_caller(call_
 FOLLOW_UP = {"visit_type": "follow_up", "from_date": "2027-01-13", "to_date": "2027-01-13"}
 
 
+def booking(*rest):
+    return uses("find_patient", **AVA), uses("find_openings", **FOLLOW_UP), *rest
+
+
+ASK = "Ava Thompson, July 25 1997, a follow-up tomorrow at 9"
+
+
+async def test_reading_the_details_out_and_hearing_yes_is_enough(call_with, fhir):
+    call = await call_with(*booking(says("Wednesday, January 13 at 9:00 AM with Dr. Raman, is that right?")),
+                           uses("book_appointment", opening="T1"), says("You're booked."))
+    await call.hear(ASK)
+    await call.hear("yes")
+    assert len(await fhir.appointments("pat-thompson", NOW)) == 1 and call.phone.spoken[-1] == "You're booked."
+
+
+@pytest.mark.parametrize("said", ["I have Wednesday at 9:00 or 9:30.", "Shall I book the first one?", "Wednesday at 9:30, is that right?"])
+async def test_picking_from_a_list_or_hearing_another_time_is_not_a_yes(call_with, fhir, said):
+    call = await call_with(*booking(says(said)), uses("book_appointment", opening="T1"), says("Wednesday, January 13 at 9:00 AM?"))
+    await call.hear(ASK)
+    await call.hear("yes, the first one")
+    assert call.model.last_tool_result()["status"] == "NOT booked yet"
+    assert await fhir.appointments("pat-thompson", NOW) == []
+
+
+async def test_a_read_back_the_caller_talked_over_does_not_count(call_with):
+    call = await call_with(*booking(says("That's Wednesday, January 13 at 9:00 AM, is that right?")), uses("book_appointment", opening="T1"), says("ok"))
+    await call.hear(ASK)
+    call.interrupted("That's Wednesday")
+    await call.hear("yes")
+    assert call.model.last_tool_result()["status"] == "NOT booked yet"
+
+
 async def test_the_caller_is_never_told_it_is_booked_when_it_is_not(call_with, fhir):
-    """Seen in a recorded call: the model read the details back by itself, called the tool once and announced a booking."""
-    call = await call_with(
-        uses("find_patient", **AVA), uses("find_openings", **FOLLOW_UP), says("Wednesday, January 13 at 9:00 AM. Is that right?"),
-        uses("book_appointment", opening="T1"), says("You are all booked for Wednesday at 9."), says("Just to confirm, Wednesday at 9:00 AM?"),
-        uses("book_appointment", opening="T1"), says("You're booked for Wednesday at 9:00 AM."))
-    await call.hear("Ava Thompson, July 25 1997, a follow-up tomorrow at 9")
+    """Seen in a recorded call: the tool had answered "not yet" and the model announced a booking."""
+    call = await call_with(*booking(says("Shall I book the first one?")), uses("book_appointment", opening="T1"),
+                           says("You are all booked for Wednesday at 9."), says("Just to confirm, Wednesday at 9:00 AM?"),
+                           uses("book_appointment", opening="T1"), says("You're booked for Wednesday at 9:00 AM."))
+    await call.hear(ASK)
     await call.hear("yes")
     assert call.phone.spoken[-1] == "Just to confirm, Wednesday at 9:00 AM?"
     await call.hear("yes!")
     assert call.phone.spoken[-1] == "You're booked for Wednesday at 9:00 AM."  # now it is true
     assert len(await fhir.appointments("pat-thompson", NOW)) == 1
+
+
+async def test_claiming_a_booking_without_calling_the_tool(call_with, fhir):
+    call = await call_with(*booking(says("Wednesday at 9:00 AM, is that right?")), says("You're booked!"),
+                           uses("book_appointment", opening="T1"), says("Now you're booked."))
+    await call.hear(ASK)
+    await call.hear("yes")
+    assert call.phone.spoken[-1] == "Now you're booked." and len(await fhir.appointments("pat-thompson", NOW)) == 1
+
+
+async def test_reading_out_an_existing_appointment_is_not_a_claim(call_with):
+    call = await call_with(uses("find_patient", **MARIA), uses("list_appointments"), says("You're booked for Thursday at 10:00 AM with Dr. Shaw."))
+    await call.hear("Maria Lopez, March 12 1984, when do I come in?")
+    assert call.phone.spoken == ["You're booked for Thursday at 10:00 AM with Dr. Shaw."]
 
 
 async def test_insisting_on_a_booking_that_is_not_there_gets_a_person(call_with):
@@ -276,11 +321,11 @@ async def test_insisting_on_a_booking_that_is_not_there_gets_a_person(call_with)
 
 async def test_hanging_up_on_a_false_you_are_all_set_is_stopped(call_with):
     call = await call_with(uses("find_patient", **AVA), uses("find_openings", **FOLLOW_UP), uses("book_appointment", opening="T1"),
-                           says("Wednesday at 9:00 AM, is that right?"), uses("end_call", text="You're all set. Goodbye."), says("Shall I book it?"))
+                           says("Shall I book the first one?"), uses("end_call", text="You're all set. Goodbye."), says("Shall I book it?"))
     await call.hear("Ava Thompson, July 25 1997, a follow-up tomorrow at 9")
     await call.hear("yes, bye")
     assert call.state == "talking" and call.phone.spoken[-1] == "Shall I book it?"
-    assert call.model.last_tool_result()["problem"] == "nothing has been booked"
+    assert call.model.last_tool_result()["problem"] == "nothing has been booked on this call"
 
 
 @pytest.mark.parametrize("text", ["You are booked", "I've booked that", "I have you booked for", "Your visit is now booked", "It's been cancelled",

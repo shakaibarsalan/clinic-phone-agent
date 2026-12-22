@@ -25,6 +25,7 @@ from .llm.chat import ChatModel, ModelError
 from .phone.base import Phone
 from .prompt import system_prompt
 from .safety import RedFlag, mentions_self_harm, red_flag
+from .spoken import times_in
 from .store import Handoff, Store
 from .tools import CallbackDetails, Desk, Transfer, tool_specs
 
@@ -52,6 +53,7 @@ class Call:
         self.state: State = "talking"
         self.messages: list[dict[str, Any]] = []
         self.system = ""
+        self._just_said: list[str] = []
         self._waiting_tool: str | None = None  # the transfer tool call to answer when the carrier comes back
         self._lock = asyncio.Lock()
 
@@ -70,12 +72,14 @@ class Call:
             if self.state != "talking" or not text.strip():
                 return
             self.desk.turn += 1
+            self.desk.heard, self._just_said = " ".join(self._just_said), []
             self.messages.append({"role": "user", "content": text})
             self.store.add_turn(self.id, "caller", text, self.clock())
             await self._answer(red_flag(text) if self.safety_net else None)
 
     def interrupted(self, heard: str) -> None:
-        """The caller talked over us. Keep only what they heard, so the model doesn't assume the rest was said."""
+        """The caller talked over us. Keep only what they heard, so nothing assumes the rest was said."""
+        self._just_said = [heard]
         for message in reversed(self.messages):
             if message["role"] == "assistant" and message.get("content"):
                 if heard.strip() and heard.strip() in message["content"] and not message.get("tool_calls"):
@@ -111,6 +115,7 @@ class Call:
 
     async def _say(self, text: str) -> None:
         if text:
+            self._just_said.append(text)
             self.store.add_turn(self.id, "agent", text, self.clock())
             await self.phone.say(text)
 
@@ -160,9 +165,11 @@ class Call:
         text = text.replace("\u2019", "'")
         if PROMISE.search(text):
             return {"problem": "nobody was rung", "next": "call transfer_to_person now, or answer without promising a person"}
-        if self.desk.waiting and CLAIM.search(text):
-            return {"problem": f"nothing has been {self.desk.waiting}",
-                    "next": "ask the caller to confirm the details, and call the tool again after they say yes"}
+        # Either the tool said "not yet", or a time was just read back and no tool was called at all.
+        skipped = times_in(self.desk.heard) and not self.store.changes(self.id)
+        if (self.desk.waiting or skipped) and CLAIM.search(text):
+            return {"problem": f"nothing has been {self.desk.waiting or 'booked, moved or cancelled'} on this call",
+                    "next": "if the caller said yes to it, call the tool; if not, ask them"}
         return None
 
     async def _run_tools(self, calls: list[dict[str, Any]], text: str, flag: RedFlag | None) -> bool:

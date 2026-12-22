@@ -21,8 +21,9 @@ from .build import SetupError, build_emr, build_model
 from .call import Call
 from .config import REASON_LABELS, Clinic, load_clinic
 from .emr.base import EmrError
-from .handoff import Handoffs, spoken_time
+from .handoff import Handoffs
 from .phone.simulated import BEHAVIOURS, SimulatedPhone
+from .spoken import spoken_time
 from .store import Store
 
 

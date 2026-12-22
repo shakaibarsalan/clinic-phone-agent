@@ -24,11 +24,6 @@ from .store import Callback, Handoff, Store
 ACCEPTED = "accepted"
 
 
-def spoken_time(at: datetime) -> str:
-    """'Thursday, January 14 at 10:00 AM', the way it should be said."""
-    return f"{at:%A, %B} {at.day} at {at.hour % 12 or 12}:{at:%M %p}"
-
-
 def _words(text: str) -> list[str]:
     return re.findall(r"[a-z0-9']+", text.lower().replace("\u2019", "'"))
 

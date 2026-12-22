@@ -54,6 +54,7 @@ class Call:
         self.messages: list[dict[str, Any]] = []
         self.system = ""
         self._just_said: list[str] = []
+        self._owed = ""  # what the caller must hear next, if the model has nothing to say
         self._waiting_tool: str | None = None  # the transfer tool call to answer when the carrier comes back
         self._lock = asyncio.Lock()
 
@@ -73,6 +74,7 @@ class Call:
                 return
             self.desk.turn += 1
             self.desk.heard, self._just_said = " ".join(self._just_said), []
+            self._owed = ""
             self.messages.append({"role": "user", "content": text})
             self.store.add_turn(self.id, "caller", text, self.clock())
             await self._answer(red_flag(text) if self.safety_net else None)
@@ -154,7 +156,9 @@ class Call:
                     if corrected == 1:
                         self._note(untrue)
                         continue
-                await self._say(reply.text or "Sorry, I missed that. Could you say it again?")
+                text = reply.text or self._owed or "Sorry, I missed that. Could you say it again?"
+                self.messages[-1]["content"] = text
+                await self._say(text)
                 return
             if await self._run_tools(reply.tool_calls, reply.text, flag):
                 return
@@ -268,12 +272,8 @@ class Call:
             await self._say("I'm sorry, I'm having trouble with that.")
         if await self._ring(reason, summary, lines[-1] if lines else "", decided_by, flag, None):
             return
-        callback = self.store.callback_for(self.id)
-        assert callback
-        line = (f"Nobody could pick up, so I've asked our team to call you back {callback.promised}. "
-                "If you'd like a different number or time, tell me now.")
-        self.messages.append({"role": "assistant", "content": line})
-        await self._say(line)
+        self.messages.append({"role": "assistant", "content": self._owed})
+        await self._say(self._owed)
 
     async def _ring(self, reason: str, summary: str, quote: str, decided_by: str, flag: RedFlag | None, tool_call_id: str | None) -> bool:
         """Open a handoff and ring people. True when this turn is over, False when the model should speak next."""
@@ -299,6 +299,8 @@ class Call:
         log.info("call %s: nobody answered handoff %s, callback %s saved", self.id, handoff.id, callback.id)
         if handoff.urgency == "emergency":
             await self._say("I couldn't reach anyone just now. Please don't wait for us: hang up and dial 911 if this is an emergency.")
+        self._owed = (f"Nobody could pick up, so I've asked our team to call you back {callback.promised}. "
+                      "If you'd like a different number or time, tell me now.")
         note = {"status": "nobody picked up", "callback": "saved", "promised": callback.promised, "number": handoff.caller,
                 "next": "tell the caller a person will call back and when; ask if this number is best and what time suits, then save_callback_details"}
         if handoff.urgency == "emergency":

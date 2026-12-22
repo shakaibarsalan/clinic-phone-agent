@@ -68,6 +68,27 @@ async def test_nobody_answers_the_callback_is_saved_before_the_caller_says_anyth
     assert cb.about == "Upset about waiting three weeks. Caller adds: three week wait"
 
 
+async def test_an_empty_reply_after_nobody_picks_up_still_tells_the_caller(call_with):
+    """Seen in a live call: the model said nothing and the caller heard "Sorry, I missed that"."""
+    call = await call_with(transfer("urgent_symptoms", "Swollen calf since last night."), says(""),
+                           staff={n: "no_answer" for n in (NURSE_1, NURSE_2, DESK)})
+    await call.hear("my calf is swollen and hot")
+    assert call.phone.spoken[-1].startswith("Nobody could pick up, so I've asked our team to call you back within 30 minutes")
+    assert call.messages[-1]["content"] == call.phone.spoken[-1]
+
+
+async def test_urgent_callers_are_told_what_to_do_if_it_gets_worse(call_with):
+    call = await call_with(transfer("urgent_symptoms", "Fever of 104 for two days."))
+    await call.hear("104 fever two days now")
+    assert call.phone.spoken[0].endswith("If it gets worse, don't wait for us: hang up and dial 911.")
+
+
+async def test_a_mention_of_suicide_brings_the_crisis_line_whatever_the_reason(call_with):
+    call = await call_with(transfer("upset_caller", "The caller is upset and mentioned suicide."))
+    await call.hear("I can't do this anymore")
+    assert "call or text 988" in call.phone.spoken[0] and call.store.handoffs()[0].reason == "upset_caller"
+
+
 async def test_after_hours_routine_goes_straight_to_a_callback_but_urgent_rings_on_call(call_with):
     night = NOW.replace(hour=22)
     routine = await call_with(transfer(), says("We're closed. Someone will call you tomorrow."), now=night)

@@ -105,7 +105,7 @@ def test_an_incoming_call_is_connected_to_the_agent(line, clinic):
 def test_staff_hear_the_summary_and_press_1_before_the_caller_is_joined(line):
     ln = line(transfer())
     spoken, data = ln.call_and_say("my son has had a fever of 103 for three days")
-    assert spoken == ["I'll get someone on the line for you. Please hold."] and data == {"handoff": 1}
+    assert spoken == ["I'll get someone on the line for you. Please hold. If it gets worse, don't wait for us: hang up and dial 911."] and data == {"handoff": 1}
 
     dial = ln.twiml("/twilio/after-agent", HandoffData=json.dumps(data), SessionStatus="ended")
     assert dial.find("Dial/Number").text == NURSE_1

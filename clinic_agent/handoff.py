@@ -85,13 +85,14 @@ class Handoffs:
     # What people hear
 
     def to_caller(self, handoff: Handoff, *, self_harm: bool = False) -> str:
-        """Said before anyone is rung. Fixed text for emergencies: this is not left to the model."""
-        if handoff.urgency == "emergency":
+        """Said before anyone is rung. Fixed text: what to do in an emergency is not left to the model."""
+        if handoff.urgency == "emergency" or self_harm:
             crisis = " You can also call or text 988 at any time to reach someone right away." if self_harm else ""
             return ("If this is an emergency, hang up and dial 911 now." + crisis + " Stay on the line and I'll get someone from our team.")
-        if not self._plan(handoff):
-            return ""
-        return "I'll get someone on the line for you. Please hold."
+        # Models sometimes file an emergency as merely urgent, so urgent callers hear about 911 too.
+        worse = "If it gets worse, don't wait for us: hang up and dial 911." if handoff.urgency == "urgent" else ""
+        hold = "I'll get someone on the line for you. Please hold." if self._plan(handoff) else ""
+        return f"{hold} {worse}".strip()
 
     def opening(self, handoff: Handoff) -> str:
         """The first thing whoever answers hears. It may be a voicemail, so nothing about the caller is in it."""

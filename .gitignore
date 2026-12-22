@@ -8,3 +8,4 @@ __pycache__/
 evals/reports/
 evals/audio/
 .DS_Store
+*.db

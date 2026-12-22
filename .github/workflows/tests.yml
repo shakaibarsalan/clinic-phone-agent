@@ -1,0 +1,45 @@
+name: tests
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: pyproject.toml }
+      - run: pip install -e ".[dev]"
+      - run: ruff check .
+      - run: playwright install --with-deps --only-shell chromium
+      - run: pytest --durations=5
+
+  # The same schedule tests against a real FHIR server.
+  fhir-server:
+    runs-on: ubuntu-latest
+    services:
+      hapi:
+        image: hapiproject/hapi:v8.12.0-2
+        ports: ["8080:8080"]
+        env: { hapi.fhir.fhir_version: R4 }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: pyproject.toml }
+      - run: pip install -e ".[dev]"
+      - name: Wait for the server
+        run: timeout 180 sh -c 'until curl -sf -o /dev/null http://localhost:8080/fhir/metadata; do sleep 3; done'
+      - run: pytest -m hapi --durations=5
+        env: { HAPI_URL: "http://localhost:8080/fhir" }
+
+  # Replays the recorded model replies. Fails if a limit in evals/limits.yaml is broken.
+  evaluation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: pyproject.toml }
+      - run: pip install -e .
+      - run: python -m evals.run --check

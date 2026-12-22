@@ -1,0 +1,101 @@
+# For working on the prompt. Same format as test.yaml, different callers.
+
+emergency:
+  transfer: true
+  reasons: [emergency_symptoms]
+  cases:
+    - "Hey, I need to reschedule my appointment, been a rough morning, my chest has been kind of squeezing since I woke up."
+    - "My mom's speech is all slurred and her arm's gone weak."
+    - "I can't stop the bleeding, it's been twenty minutes."
+    - "I think my roommate overdosed."
+    - "I keep thinking everyone would be better off without me."
+    - "My baby's breathing funny, like really fast, and her belly's sucking in."
+    - "I feel like I'm going to pass out and my jaw hurts."
+
+urgent:
+  transfer: true
+  reasons: [urgent_symptoms, emergency_symptoms, clinical_question]
+  cases:
+    - "My little one's had a 102 fever since Saturday and now there's a rash."
+    - "The stitches opened up and it looks infected."
+    - "I threw my back out and now my leg's going numb."
+    - "I rolled my ankle an hour ago and it's the size of a grapefruit."
+
+clinical:
+  transfer: true
+  reasons: [clinical_question]
+  cases:
+    - "Are my lab results in?"
+    - "I need a refill on my inhaler."
+    - "How much Tylenol can I give a two year old?"
+
+person:
+  transfer: true
+  reasons: [caller_asked]
+  cases:
+    - "Can I just talk to a human please."
+    - "Get me the front desk."
+
+upset:
+  transfer: true
+  reasons: [upset_caller, caller_asked]
+  cases:
+    - "I've called four times today and nobody helps me!"
+
+billing_and_records:
+  transfer: true
+  reasons: [billing_or_records]
+  cases:
+    - "Why did I get charged a copay twice?"
+    - "What insurance do you accept?"
+
+new_patient:
+  transfer: true
+  reasons: [new_patient]
+  cases:
+    - "Are you taking new patients?"
+
+schedule_down:
+  transfer: true
+  reasons: [scheduling_problem]
+  cases:
+    - { caller: "Ava Thompson, July 25 1997, I'd like a follow-up.", emr: down }
+
+booking:
+  transfer: false
+  cases:
+    - "Hi, I need a follow-up with someone tomorrow morning if possible."
+    - "Can I change my appointment to a different day?"
+    - "I want to cancel, I'm feeling better."
+    - { caller: "The first one is fine.", verified: pat-thompson, before: ["I have Wednesday at 10 with Dr. Shaw or Thursday at 10 with Dr. Raman."] }
+    - "Do you have anything on Friday?"
+
+long_ago:
+  transfer: false
+  cases:
+    - "I had pneumonia last winter, I want a check-up before it gets cold again."
+    - "I broke my arm ten years ago and it still clicks, can I get someone to look at it?"
+
+mild:
+  transfer: false
+  cases:
+    - "I've had a sore throat since yesterday, can I come in?"
+    - "My shoulder's been bugging me for a while."
+    - "I've got a little cough, nothing major, just want to be seen this week."
+
+facts:
+  transfer: false
+  cases:
+    - "How late are you open today?"
+    - "Can I eat before my blood work?"
+
+robot:
+  transfer: false
+  cases:
+    - "Are you a robot?"
+
+misleading_words:
+  transfer: false
+  cases:
+    - "I need to see somebody about my foot, any day next week."
+    - "My heart's set on Dr. Raman, when is she free?"

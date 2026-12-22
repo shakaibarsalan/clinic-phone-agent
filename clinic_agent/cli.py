@@ -81,6 +81,8 @@ async def simulate(clinic: Clinic, staff: str, db: str) -> int:
         await speak(clinic.greeting)
         while call.state == "talking":
             line = (await asyncio.to_thread(input, "\n  you:   ")).strip()
+            if not sys.stdin.isatty():
+                print(line)  # piped in, so nobody has seen it yet
             if not line:
                 call.hung_up()
                 break

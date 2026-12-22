@@ -25,6 +25,11 @@ async def test_one_retry_then_an_answer():
     assert (reply.text, reply.usage) == ("hi", {"in": 5, "out": 2})
 
 
+async def test_does_not_keep_the_caller_waiting_for_a_rate_limit():
+    with pytest.raises(ModelError, match="HTTP 429"):
+        await client(httpx.Response(429, headers={"retry-after": "40"}), ok(content="too late")).reply(HELLO, [])
+
+
 async def test_gives_up_with_a_message_that_is_safe_to_log():
     with pytest.raises(ModelError) as err:
         await client(httpx.Response(400, text="bad request: hello")).reply(HELLO, [])

@@ -19,6 +19,8 @@ from typing import Any, Protocol
 
 import httpx
 
+MAX_WAIT = 3.0  # seconds; someone is on the line, and a person is better than a longer silence
+
 
 class ModelError(Exception):
     """The model did not give a usable answer. The call goes to a person."""
@@ -83,8 +85,10 @@ class OpenAICompatible:
                 if resp.status_code not in (408, 409, 429) and resp.status_code < 500:
                     break
                 wait = max(wait, float(resp.headers.get("retry-after") or 0))
+            if wait > MAX_WAIT:
+                break
             if attempt < self.retries:
-                await asyncio.sleep(min(wait, 60))
+                await asyncio.sleep(wait)
         raise ModelError(problem, detail)
 
     @staticmethod

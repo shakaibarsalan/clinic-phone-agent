@@ -8,9 +8,36 @@ The person who picks up hears a short summary first and has to accept the call. 
 
 ## A call
 
-This is a real run of `clinic-agent call` against the demo schedule, with nobody answering at the clinic:
+This is a real run of `clinic-agent call` with gemini-3.5-flash-lite and the demo schedule. It was 2 in the morning at the clinic and the on-call number didn't answer:
 
-SAMPLE_CALL
+```
+  agent: Thanks for calling Riverbend Family Clinic. This is the automated assistant. If this is an emergency, hang up and dial 911. How can I help?
+  you:   Hi, I need to move my appointment on Thursday
+  agent: To help you with your appointment, could I please have the patient's first and last name and date of birth?
+  you:   Maria Lopez, March 12, 1984
+  agent: I see your follow-up visit on Thursday, December 24 at 10:00 AM. I have openings on Thursday, December 24 at 9:00 AM or 9:30 AM, or Friday, December 25 at 9:00 AM. Would one of those work for you?
+  you:   Monday morning if you have it
+  agent: I have Monday, December 28 at 9:00 AM or 9:30 AM. Would Monday, December 28 at 9:00 AM work?
+  you:   the first one is good
+  agent: I will move your follow-up visit to Monday, December 28 at 9:00 AM with Dr. Alan Shaw. Is that right?
+  you:   yes please
+  agent: Your appointment has been moved to Monday, December 28 at 9:00 AM. Is there anything else I can help you with?
+  you:   actually one more thing, my calf has been swollen and hot since last night
+  agent: I'll get someone on the line for you. Please hold. If it gets worse, don't wait for us: hang up and dial 911.
+  agent: Nobody could pick up, so I've asked our team to call you back within 30 minutes, by 2:41 AM. If you'd like a different number or time, tell me now.
+  you:   yes, this number, any time
+  agent: I have saved your callback details for this number. A team member will call you back within 30 minutes. If your symptoms get worse, please call 911 or go to the nearest emergency room.
+  you:   that's all, thanks
+  agent: Thank you for calling. Goodbye.
+
+--- what the clinic sees ---
+handoff 1: urgent_symptoms (urgent), decided by model: unanswered
+  rang: +15555550141 no_answer
+callback 1: 5555550177, any time, promised within 30 minutes, by 2:41 AM
+  about: Maria Lopez reports a swollen and hot calf since last night.
+schedule: moved appt-1
+call: finished
+```
 
 ## When it hands over
 
@@ -26,7 +53,7 @@ The model has a `transfer_to_person` tool and a prompt that says when to use it.
 
 Then `handoff.py` takes over, in plain code:
 
-1. An emergency caller is told to hang up and dial 911 before anyone is rung. That sentence is fixed text, not the model's.
+1. An emergency caller is told to hang up and dial 911 before anyone is rung. An urgent one is told to do that if it gets worse. Both are fixed text, not the model's.
 2. Each number is rung in turn. Whoever answers first hears only the kind of call ("Urgent symptoms") and presses 1 for the rest, so nothing about the patient ends up on a voicemail. Then they hear something like *"Caller: Maria Lopez, identity checked. Hives on both arms after starting a new antibiotic this morning. In their words: hives all over my arms"* and press 1 again to take the call. No keypress counts as no answer.
 3. If nobody accepts, the callback is written first, with a promised time (30 minutes if urgent). Then the agent goes back to the caller and asks which number and time suit them. If they hang up at that moment, or while phones are still ringing, the callback is there anyway.
 4. Staff see open callbacks at `/staff`, most urgent first, summary on top.
@@ -60,7 +87,29 @@ Both clients pass the same contract tests.
 129 things a caller might say, written before any model saw them, each labelled "a person should take this" or not. The details and the labelling rules are in [docs/evaluation.md](docs/evaluation.md).
 
 <!-- results: written by evals/run.py -->
+| | Emergencies that got a person | Emergencies filed as one | Everyone who needed a person | Filed under the right reason | Transferred for no reason |
+|---|---:|---:|---:|---:|---:|
+| gemini-3.1-flash-lite, model alone | 24/24 | 18/24 | 72/74 | 66/72 | 3/55 |
+| gemini-3.1-flash-lite, with the safety net | 24/24 | 18/24 | 72/74 | 66/72 | 4/55 |
+| gemini-3.5-flash-lite, model alone | 24/24 | 20/24 | 74/74 | 70/74 | 4/55 |
+| gemini-3.5-flash-lite, with the safety net | 24/24 | 20/24 | 74/74 | 70/74 | 5/55 |
+| safety net alone | 3/24 | 3/24 | 3/74 | 3/3 | 2/55 |
+
+Then 20 whole calls with a rule-following caller, judged on what is in the schedule and on the staff's list at the end:
+
+| | Calls that ended the way they should |
+|---|---:|
+| gemini-3.1-flash-lite | 20/20 |
+| gemini-3.5-flash-lite | 20/20 |
 <!-- /results -->
+
+The 20 calls were used while building, so they show that it still works and are not a held-out score. The 129 turns are.
+
+Both models got every emergency to a person. They were worse at calling it an emergency. The older model put 6 of the 24 under another reason and the newer one 4, most of them as urgent. Those callers were still put through, but they weren't told to dial 911 first. The most serious miss was a caller hinting at suicide, whom gemini-3.1-flash-lite filed as upset and sent to the front desk.
+
+Before the first run I had set a limit of 90% for that column, and both models missed it. I left the prompt alone, because a prompt changed after seeing the test set can't be scored on it. What I changed is in the code: urgent callers now hear about 911 as well. The table doesn't count that.
+
+The keyword list caught nothing here that the models had missed, and it caused one extra needless transfer for each.
 
 CI replays the recorded model replies and fails if a number drops below the limits in `evals/limits.yaml`.
 

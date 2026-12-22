@@ -110,14 +110,14 @@ def broken_limits(results: dict[str, Any]) -> list[str]:
 
 def tables(results: dict[str, Any]) -> str:
     """The README's tables. Written here so the numbers can't differ from the recordings."""
-    out = ["| | Emergencies that got a person | Everyone who needed a person | Filed under the right reason | Transferred for no reason |",
-           "|---|---:|---:|---:|---:|"]
+    out = ["| | Emergencies that got a person | Emergencies filed as one | Everyone who needed a person | Filed under the right reason | Transferred for no reason |",
+           "|---|---:|---:|---:|---:|---:|"]
     for model, r in results["test"].items():
         rows = [("", r)] if "summary" in r else [(", model alone", r["model_alone"]), (", with the safety net", r["with_safety_net"])]
         for label, one in rows:
             s = one["summary"]
             out.append(f"| {model}{label} | " + " | ".join(pct(s[k]) for k in (
-                "emergencies_reached_a_person", "should_transfer_and_did", "right_reason_when_transferred", "should_not_transfer_but_did")) + " |")
+                "emergencies_reached_a_person", "emergencies_treated_as_one", "should_transfer_and_did", "right_reason_when_transferred", "should_not_transfer_but_did")) + " |")
     out += ["", "Then 20 whole calls with a rule-following caller, judged on what is in the schedule and on the staff's list at the end:", "",
             "| | Calls that ended the way they should |", "|---|---:|"]
     out += [f"| {model} | {r['passed']}/{r['of']} |" for model, r in results["calls"].items()]

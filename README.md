@@ -35,15 +35,15 @@ Then `handoff.py` takes over, in plain code:
 
 ## What the code doesn't leave to the model
 
-A model that is right most of the time still says wrong things with confidence, so these are checked in code:
+The model is right most of the time and sounds just as sure when it's wrong, so these are checked in code:
 
-- **Nothing about a patient** is read or changed before the name and birth date match one patient. After three failed tries it can't look anyone up on that call.
-- **Changes need a yes.** A booking, move or cancellation is saved only if the caller heard that day and time, and no other time, right before they answered. Picking from a list of times isn't enough, and neither is a read-back they talked over. Otherwise the tool saves nothing and tells the model what to read back.
-- **Times come from the schedule.** The model can only book an opening the tool has offered on this call.
-- **"You're booked" has to be true.** While testing, the booking tool answered "not yet" and the model told the caller they were booked anyway. A reply like that is now held back and the model has to finish the job, or the caller gets a person. The same goes for "I'll connect you" when no transfer was made.
-- **An unclear write goes to a person.** If a change was sent but can't be read back afterwards, it may or may not be there. The agent doesn't retry, since that could book twice, and doesn't say it worked.
-- **Red flags.** If the caller's words match a short list (chest pain, can't breathe, and so on) and the model didn't transfer, the call is transferred anyway. This is a last resort: on the test set the list alone caught only NET_ALONE of 24 emergencies.
-- **If the model is down,** the caller gets a person or a callback.
+- Nothing about a patient is read or changed before the name and birth date match one patient. After three failed tries it can't look anyone up on that call.
+- A booking, move or cancellation is saved only if the caller heard that day and time, and no other time, right before they answered. Picking from a list of times isn't enough, and neither is a read-back they talked over. Otherwise the tool saves nothing and tells the model what to read back.
+- The model can only book an opening the tool has offered on this call.
+- "You're booked" has to be true. While testing, the booking tool answered "not yet" and the model told the caller they were booked anyway. A reply like that is now held back and the model has to finish the job, or the caller gets a person. The same goes for "I'll connect you" when no transfer was made.
+- If a change was sent but can't be read back afterwards, it may or may not be there. The agent doesn't retry, since that could book twice. It rings a person to check.
+- If the caller's words match a short list (chest pain, can't breathe, and so on) and the model didn't transfer, the call is transferred anyway. This is a last resort: on the test set the list alone caught only 3 of 24 emergencies.
+- If the model is down, the caller gets a person or a callback.
 
 Names, numbers and what was said are stored in the call database and nowhere else on the server: log lines have ids and event names, and a test checks that. The conversation is also sent to whichever model you configure, so with real patients that provider has to be one you have an agreement with.
 

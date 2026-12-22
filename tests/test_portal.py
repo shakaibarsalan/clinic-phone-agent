@@ -1,27 +1,26 @@
 """What goes wrong with a web portal: slow pages, expired sessions, renamed controls, lost writes."""
 
 import asyncio
-import json
+import os
 import time
 from datetime import date
 
 import pytest
 
+from clinic_agent.build import build_model
 from clinic_agent.emr.base import EmrUnavailable, WriteNotConfirmed
 from clinic_agent.emr.find_control import ControlFinder
 from clinic_agent.emr.portal import PortalEmr
-from clinic_agent.llm.chat import ModelError, Reply
+from clinic_agent.llm.chat import ModelError, Record, Replay
 
-from .conftest import NOW, TZ
-from .fakes import ScriptedModel
+from .conftest import NOW, ROOT, TZ
+from .fakes import ScriptedModel, says
 
 MARIA = ("Maria", "Lopez", date(1984, 3, 12))
 
 
 def picks(*numbers):
-    return ScriptedModel(*[Reply({"role": "assistant", "content": "", "tool_calls": [
-        {"id": f"p{i}", "type": "function", "function": {"name": "pick_control", "arguments": json.dumps({"number": n})}}]})
-        for i, n in enumerate(numbers)])
+    return ScriptedModel(*[says(str(n)) for n in numbers])
 
 
 async def test_signs_in_again_when_the_session_expires(portal):
@@ -90,8 +89,8 @@ async def test_renamed_controls_are_found_once_and_remembered(portal):
     assert len(portal.finder.model.seen) == 2
 
 
-@pytest.mark.parametrize("finder", [None, ControlFinder(picks(0)), ControlFinder(picks(99)), ControlFinder(ScriptedModel(ModelError("HTTP 503")))],
-                         ids=["no model", "not sure", "not on the list", "model down"])
+@pytest.mark.parametrize("finder", [None, ControlFinder(picks(0)), ControlFinder(picks(99)), ControlFinder(picks("Birth date, I think")), ControlFinder(ScriptedModel(ModelError("HTTP 503")))],
+                         ids=["no model", "not sure", "not on the list", "chatty", "model down"])
 async def test_an_unknown_control_stops_the_operation(portal, finder):
     portal.server.state.knobs["relabelled"] = True
     portal.finder = finder
@@ -119,3 +118,24 @@ async def test_starts_and_closes_its_own_browser(portal):
 async def test_four_callers_at_once(portal):
     found = await asyncio.gather(*[portal.find_patient(*MARIA) for _ in range(4)])
     assert {p.id for p in found} == {"pat-lopez"}
+
+
+async def test_a_real_models_answers_find_the_renamed_controls(portal, week):
+    """Replays what a live model picked. To record again: MODEL_* set, then RECORD=1 pytest -k real_models."""
+    path = ROOT / "tests" / "recordings" / "renamed_controls.jsonl"
+    model = Record(build_model(), path) if os.environ.get("RECORD") else Replay(path)
+    portal.server.state.knobs["relabelled"], portal.finder = True, ControlFinder(model)
+    portal.timeout = 30 if os.environ.get("RECORD") else portal.timeout
+    patient = await portal.find_patient("Ava", "Thompson", date(1997, 7, 25))
+    slot = (await portal.openings("follow_up", *week))[0]
+    made = await portal.book(patient.id, slot, "knee")
+    assert (made.start, made.status) == (slot.start, "booked")
+    assert portal.renamed == {("textbox", "Date of birth"): "Birth date (MM/DD/YYYY)", ("button", "Search"): "Find patients",
+                              ("button", "Show day"): "Go to date", ("button", "Book appointment"): "Save booking"}
+
+
+async def test_a_real_model_says_none_of_these_when_nothing_fits():
+    path = ROOT / "tests" / "recordings" / "no_such_control.jsonl"
+    model = Record(build_model(), path) if os.environ.get("RECORD") else Replay(path)
+    found = await ControlFinder(model).pick(old_name="Search", role="button", page_title="Patients", names=["Print list", "Delete patient", "Log out"])
+    assert found is None and len(model.rows) == 1  # it was asked and said no, rather than failing to answer

@@ -1,0 +1,5 @@
+{"meta": {"model": "openai/gpt-oss-120b", "recorded": "2026-12-22"}}
+{"key": "f0ecd9e4ff22557be803d943de3fc1d1", "message": {"role": "assistant", "content": "1"}, "usage": {"in": 153, "out": 41}}
+{"key": "bd4eaad369ecab4af57a50eea64a60ca", "message": {"role": "assistant", "content": "1"}, "usage": {"in": 146, "out": 37}}
+{"key": "587fc83f4aff187d02b9405e5fc2c2d0", "message": {"role": "assistant", "content": "1"}, "usage": {"in": 148, "out": 43}}
+{"key": "1b9e990bbb3fc7fd73eb5beef43002c4", "message": {"role": "assistant", "content": "1"}, "usage": {"in": 148, "out": 17}}

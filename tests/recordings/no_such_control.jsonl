@@ -1,0 +1,2 @@
+{"meta": {"model": "openai/gpt-oss-120b", "recorded": "2026-12-22"}}
+{"key": "15f82dbdeb3f157e7e95009b3916c961", "message": {"role": "assistant", "content": "0"}, "usage": {"in": 153, "out": 31}}

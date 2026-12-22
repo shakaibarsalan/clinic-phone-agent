@@ -66,7 +66,7 @@ class Paced:
         raise RuntimeError(f"{self.name}: still failing after 6 tries")
 
 
-async def a_few_at_once(jobs: list[Coroutine[Any, Any, T]], limit: int = 5) -> list[T]:
+async def a_few_at_once[T](jobs: list[Coroutine[Any, Any, T]], limit: int = 5) -> list[T]:
     """Results in the order given. Live replies can take many seconds, so recording one by one would take an hour."""
     gate = asyncio.Semaphore(limit)
 

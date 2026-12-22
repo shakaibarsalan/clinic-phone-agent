@@ -22,7 +22,8 @@ from fastapi.templating import Jinja2Templates
 
 from .call import Call
 from .config import REASON_LABELS, Clinic
-from .emr.base import Emr
+from .emr.base import Emr, EmrError
+from .emr.portal import PortalEmr
 from .handoff import ACCEPTED, Handoffs
 from .llm.chat import ChatModel
 from .phone import twilio
@@ -57,6 +58,11 @@ def create_app(service: Service) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        if isinstance(service.emr, PortalEmr):
+            try:
+                await service.emr.warm_up()
+            except EmrError as exc:  # keep answering: callers still get a person or a callback
+                log.error("could not sign in to the portal at startup: %s", exc)
         yield
         await service.emr.aclose()
 

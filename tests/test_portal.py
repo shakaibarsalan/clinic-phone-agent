@@ -7,11 +7,13 @@ from datetime import date
 
 import pytest
 
+from clinic_agent.app import Service, Settings, create_app
 from clinic_agent.build import build_model
 from clinic_agent.emr.base import EmrUnavailable, WriteNotConfirmed
 from clinic_agent.emr.find_control import ControlFinder
 from clinic_agent.emr.portal import PortalEmr
 from clinic_agent.llm.chat import ModelError, Record, Replay
+from clinic_agent.store import Store
 
 from .conftest import NOW, ROOT, TZ
 from .fakes import ScriptedModel, says, uses
@@ -139,6 +141,23 @@ async def test_a_real_model_says_none_of_these_when_nothing_fits():
     model = Record(build_model(), path) if os.environ.get("RECORD") else Replay(path)
     found = await ControlFinder(model).pick(old_name="Search", role="button", page_title="Patients", names=["Print list", "Delete patient", "Log out"])
     assert found is None and len(model.rows) == 1  # it was asked and said no, rather than failing to answer
+
+
+def service_for(clinic, portal):
+    return create_app(Service(clinic, portal, ScriptedModel(), Store(), Settings("https://x", "t", "p"), lambda: NOW))
+
+
+async def test_the_service_signs_in_before_the_first_call(clinic, portal):
+    app = service_for(clinic, portal)
+    async with app.router.lifespan_context(app):
+        assert len(portal.server.state.sessions) == 1
+
+
+async def test_the_service_still_starts_when_the_portal_is_down(clinic, portal, caplog):
+    portal.server.state.knobs["down"] = True
+    app = service_for(clinic, portal)
+    async with app.router.lifespan_context(app):
+        assert "could not sign in to the portal at startup" in caplog.text
 
 
 async def test_a_whole_call_through_the_portal(call_with, portal):

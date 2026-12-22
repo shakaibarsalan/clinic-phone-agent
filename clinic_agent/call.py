@@ -35,6 +35,8 @@ MAX_HANDOFFS = 3  # tries at reaching a person in one call; emergencies don't co
 FILLER_AFTER = 1.5  # seconds of silence before saying we're still here
 PROMISE = re.compile(r"\b(?:connect|transfer|put) you (?:to|with|through|over)\b|\b(?:get|find) (?:you )?(?:someone|somebody|a person|a nurse)\b"
                      r"|\btransferring you\b|\bplease hold\b", re.I)
+CLAIM = re.compile(r"\b(?:I(?:'ve| have)|you(?:'re| are|'ve been| have been)|(?:is|are|has|have) (?:now |been |you )*|(?:it's|that's)(?: been)?|all)\s*(?:now |all |just )*"
+                   r"(?:booked|moved|rescheduled|cancell?ed|all set)\b", re.I)
 
 State = Literal["talking", "away", "handed_over", "ended"]
 
@@ -113,15 +115,19 @@ class Call:
             await self.phone.say(text)
 
     async def _answer(self, flag: RedFlag | None) -> None:
-        reminded = False
+        corrected = 0
         for _ in range(MAX_STEPS):
             try:
                 reply = await self.model.reply([{"role": "system", "content": self.system}, *self.messages], self.tools)
             except ModelError as exc:
                 log.error("call %s: model failed: %s", self.id, exc)
+                callback = self.store.callback_for(self.id)
+                if callback and not flag:  # staff have been rung already; don't keep the caller going round
+                    await self._finish(f"I'm sorry, I'm still having trouble. We have your number, and someone will call you back {callback.promised}. Goodbye.")
+                    return
                 await self._take_over("cannot_help", "The phone agent stopped working during this call.", "system", flag)
                 return
-            self.messages.append(reply.message)
+            self.messages.append(dict(reply.message))
             if not reply.tool_calls:
                 if flag and not self._had_emergency():
                     self.messages.pop()  # never spoken
@@ -132,18 +138,32 @@ class Call:
                     self.messages.pop()
                     await self._take_over("scheduling_problem", self._unconfirmed_summary(), "system", None)
                     return
-                if PROMISE.search(reply.text) and not reminded:
-                    # Said it would get someone, but rang nobody. The caller would be left waiting.
-                    self.messages.pop()
-                    self._note({"nobody was rung": "you said you would get a person but did not call transfer_to_person",
-                                "next": "call transfer_to_person now, or answer without promising a person"})
-                    reminded = True
-                    continue
-                await self._say(reply.text)
+                if untrue := self._untrue(reply.text):
+                    self.messages.pop()  # never spoken
+                    corrected += 1
+                    log.warning("call %s: held back a reply: %s", self.id, untrue["problem"])
+                    if corrected > 1 and self.desk.waiting:
+                        await self._take_over("scheduling_problem", "The phone agent could not finish a change to the schedule. Nothing was saved.",
+                                              "system", None)
+                        return
+                    if corrected == 1:
+                        self._note(untrue)
+                        continue
+                await self._say(reply.text or "Sorry, I missed that. Could you say it again?")
                 return
             if await self._run_tools(reply.tool_calls, reply.text, flag):
                 return
         await self._take_over("cannot_help", "The phone agent could not finish what the caller asked for.", "system", flag)
+
+    def _untrue(self, text: str) -> dict[str, str] | None:
+        """A reply that says something happened when it didn't: a person being rung, or a change being saved."""
+        text = text.replace("\u2019", "'")
+        if PROMISE.search(text):
+            return {"problem": "nobody was rung", "next": "call transfer_to_person now, or answer without promising a person"}
+        if self.desk.waiting and CLAIM.search(text):
+            return {"problem": f"nothing has been {self.desk.waiting}",
+                    "next": "ask the caller to confirm the details, and call the tool again after they say yes"}
+        return None
 
     async def _run_tools(self, calls: list[dict[str, Any]], text: str, flag: RedFlag | None) -> bool:
         """Run what the model asked for. True when the turn is over."""
@@ -163,26 +183,32 @@ class Call:
                     self._result(cid, {"skipped": f"{name} was not run because the call is being transferred"})
             return await self._transfer(transfer[0], transfer[2] or {}, flag)
 
-        ending = any(name == "end_call" for _, name, _ in parsed)
+        untrue = self._untrue(text)
+        if untrue:
+            log.warning("call %s: held back a reply: %s", self.id, untrue["problem"])
+            text = self.messages[-1]["content"] = ""
+        ending = any(name == "end_call" for _, name, _ in parsed) and not untrue
         if text:
             await self._say(text)
         for cid, name, args in parsed:
             if args is None:
                 self._result(cid, {"error": "the arguments were not valid JSON"})
             elif name == "end_call":
-                self._result(cid, {"status": "ended"})
+                self._result(cid, untrue or {"status": "ended"})
             elif name == "save_callback_details":
                 self._result(cid, self._save_callback(args))
             else:
                 self._result(cid, await self._with_filler(self.desk.run(name, args), quiet=bool(text)))
         if ending and not self.desk.unconfirmed and not flag:
-            if not text:
-                await self._say("Thank you for calling. Goodbye.")
-            self.state = "ended"
-            self.store.end_call(self.id, "finished", self.clock())
-            await self.phone.hang_up()
+            await self._finish("" if text else "Thank you for calling. Goodbye.")
             return True
         return False
+
+    async def _finish(self, goodbye: str) -> None:
+        await self._say(goodbye)
+        self.state = "ended"
+        self.store.end_call(self.id, "finished", self.clock())
+        await self.phone.hang_up()
 
     async def _with_filler(self, work, *, quiet: bool) -> dict[str, Any]:
         task = asyncio.ensure_future(work)

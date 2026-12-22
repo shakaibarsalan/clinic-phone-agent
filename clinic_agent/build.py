@@ -31,6 +31,6 @@ def build_emr(clinic: Clinic, model: ChatModel | None = None) -> Emr:
         return FhirEmr(c.url, token=c.secret(c.token_env), timeout=c.timeout_seconds)
     username, password = c.secret(c.username_env), c.secret(c.password_env)
     if not username or not password:
-        raise SetupError(f"set {c.username_env} and {c.password_env} for {clinic.name}'s portal")
+        raise SetupError(f"set {c.username_env} and {c.password_env} to sign in to the portal")
     return PortalEmr(c.url, username=username, password=password, tz=clinic.tz, timeout=c.timeout_seconds,
                      finder=ControlFinder(model) if model else None)

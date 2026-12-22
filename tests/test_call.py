@@ -3,6 +3,10 @@
 import json
 from datetime import timedelta
 
+import pytest
+
+from clinic_agent.call import CLAIM
+
 from .conftest import NOW
 from .fakes import DOWN, both, says, uses
 
@@ -184,6 +188,27 @@ async def test_model_down_and_nobody_there_still_leaves_a_callback(call_with):
     assert "call you back by the end of the next working day" in call.phone.spoken[-1]
 
 
+async def test_model_still_down_after_the_callback_ends_the_call_kindly(call_with):
+    call = await call_with(DOWN, DOWN, staff={DESK: "no_answer"})
+    await call.hear("hello?")
+    await call.hear("are you there?")
+    assert len(call.store.handoffs()) == 1 and call.phone.hung_up
+    assert "someone will call you back by the end of the next working day" in call.phone.spoken[-1]
+
+
+async def test_model_still_down_but_now_an_emergency_rings_again(call_with):
+    call = await call_with(DOWN, DOWN, staff={DESK: "no_answer"})
+    await call.hear("hello?")
+    await call.hear("my wife can't breathe")
+    assert call.phone.connected_to == NURSE_1 and any("dial 911" in s for s in call.phone.spoken)
+
+
+async def test_an_empty_reply_is_not_silence(call_with):
+    call = await call_with(says(""))
+    await call.hear("hello")
+    assert call.phone.spoken == ["Sorry, I missed that. Could you say it again?"]
+
+
 async def test_schedule_down_tells_the_model_to_transfer(call_with, fhir):
     fhir.server.state.faults["status"] = 503
     call = await call_with(uses("find_patient", **MARIA), transfer("scheduling_problem", "Schedule is down."))
@@ -217,11 +242,56 @@ async def test_a_change_needs_a_read_back_and_a_new_answer_from_the_caller(call_
         uses("book_appointment", opening="T1"), uses("book_appointment", opening="T1"),  # tries to skip the caller
         says("Follow-up on Wednesday at 9 with Dr. Raman. Is that right?"), uses("book_appointment", opening="T1", about="knee"), says("Booked."))
     await call.hear("Ava Thompson, July 25 1997, follow-up tomorrow please")
-    assert call.model.last_tool_result()["status"] == "not booked yet"
+    assert call.model.last_tool_result()["status"] == "NOT booked yet"
     assert await fhir.appointments("pat-thompson", NOW) == []
     await call.hear("yes")
     [a] = await fhir.appointments("pat-thompson", NOW)
     assert call.store.changes("call-1") == [("booked", a.id)]
+
+
+FOLLOW_UP = {"visit_type": "follow_up", "from_date": "2027-01-13", "to_date": "2027-01-13"}
+
+
+async def test_the_caller_is_never_told_it_is_booked_when_it_is_not(call_with, fhir):
+    """Seen in a recorded call: the model read the details back by itself, called the tool once and announced a booking."""
+    call = await call_with(
+        uses("find_patient", **AVA), uses("find_openings", **FOLLOW_UP), says("Wednesday, January 13 at 9:00 AM. Is that right?"),
+        uses("book_appointment", opening="T1"), says("You are all booked for Wednesday at 9."), says("Just to confirm, Wednesday at 9:00 AM?"),
+        uses("book_appointment", opening="T1"), says("You're booked for Wednesday at 9:00 AM."))
+    await call.hear("Ava Thompson, July 25 1997, a follow-up tomorrow at 9")
+    await call.hear("yes")
+    assert call.phone.spoken[-1] == "Just to confirm, Wednesday at 9:00 AM?"
+    await call.hear("yes!")
+    assert call.phone.spoken[-1] == "You're booked for Wednesday at 9:00 AM."  # now it is true
+    assert len(await fhir.appointments("pat-thompson", NOW)) == 1
+
+
+async def test_insisting_on_a_booking_that_is_not_there_gets_a_person(call_with):
+    call = await call_with(uses("find_patient", **AVA), uses("find_openings", **FOLLOW_UP), uses("book_appointment", opening="T1"),
+                           says("I have you booked for Wednesday."), says("Your visit is booked."))
+    await call.hear("Ava Thompson, July 25 1997, a follow-up tomorrow at 9")
+    assert call.state == "handed_over" and "Nothing was saved" in call.store.handoffs()[0].summary
+    assert "booked" not in " ".join(call.phone.spoken)
+
+
+async def test_hanging_up_on_a_false_you_are_all_set_is_stopped(call_with):
+    call = await call_with(uses("find_patient", **AVA), uses("find_openings", **FOLLOW_UP), uses("book_appointment", opening="T1"),
+                           says("Wednesday at 9:00 AM, is that right?"), uses("end_call", text="You're all set. Goodbye."), says("Shall I book it?"))
+    await call.hear("Ava Thompson, July 25 1997, a follow-up tomorrow at 9")
+    await call.hear("yes, bye")
+    assert call.state == "talking" and call.phone.spoken[-1] == "Shall I book it?"
+    assert call.model.last_tool_result()["problem"] == "nothing has been booked"
+
+
+@pytest.mark.parametrize("text", ["You are booked", "I've booked that", "I have you booked for", "Your visit is now booked", "It's been cancelled",
+                                  "has been moved", "You're all set", "That's booked"])
+def test_claims(text):
+    assert CLAIM.search(text)
+
+
+@pytest.mark.parametrize("text", ["Shall I get that booked?", "I have not booked it yet", "Would you like it cancelled?", "It is not cancelled yet", "I have Tuesday at 9"])
+def test_not_claims(text):
+    assert not CLAIM.search(text)
 
 
 async def test_agreeing_to_one_time_does_not_book_another(call_with):
@@ -230,7 +300,7 @@ async def test_agreeing_to_one_time_does_not_book_another(call_with):
         uses("book_appointment", opening="T1"), says("Is that right?"), uses("book_appointment", opening="T2"), says("So Wednesday then?"))
     await call.hear("Ava Thompson, July 25 1997")
     await call.hear("yes")
-    assert call.model.last_tool_result()["status"] == "not booked yet"
+    assert call.model.last_tool_result()["status"] == "NOT booked yet"
 
 
 async def test_times_the_agent_never_offered_cannot_be_booked(call_with):
@@ -262,6 +332,13 @@ async def test_two_failed_lookups_point_to_a_person(call_with):
     await call.hear("Maria Lopez March 13")
     await call.hear("March 13 yes")
     assert "identity_problem" in call.model.last_tool_result()["next"] and call.state == "handed_over"
+
+
+async def test_birth_dates_cannot_be_guessed_one_after_another(call_with):
+    guesses = [uses("find_patient", **MARIA | {"date_of_birth": f"1984-03-{d}"}) for d in ("09", "10", "11", "12")]
+    call = await call_with(*guesses, says("I can't find that."))
+    await call.hear("try these")
+    assert call.model.last_tool_result()["error"] == "no more tries on this call" and call.desk.patient is None
 
 
 # The line itself

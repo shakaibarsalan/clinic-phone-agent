@@ -29,7 +29,6 @@ dev = [
     "ruff>=0.6",
     "twilio>=9.0",
 ]
-voice = ["faster-whisper>=1.0", "numpy>=1.26"]
 
 [project.scripts]
 clinic-agent = "clinic_agent.cli:main"

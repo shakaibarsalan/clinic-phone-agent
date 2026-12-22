@@ -34,6 +34,7 @@ from .store import Store
 
 log = logging.getLogger(__name__)
 SEARCH_DAYS = 14
+MAX_LOOKUPS = 3  # failed tries at a name and birth date per call, so nobody can guess their way in
 
 
 class Args(BaseModel):
@@ -102,9 +103,9 @@ def tool_specs(clinic: Clinic) -> list[dict[str, Any]]:
         _tool("find_patient", "Check who the patient is. Needed before anything about appointments.", FindPatient),
         _tool("find_openings", "Free appointment times for a kind of visit.", FindOpenings),
         _tool("list_appointments", "The patient's upcoming appointments.", ListAppointments),
-        _tool("book_appointment", "Book one of the openings you offered.", Book),
-        _tool("move_appointment", "Move an existing appointment to one of the openings you offered.", Move),
-        _tool("cancel_appointment", "Cancel an existing appointment.", Cancel),
+        _tool("book_appointment", "Book one of the openings you offered. The first call saves nothing and returns the details to read back; the second, after the caller says yes, books it.", Book),
+        _tool("move_appointment", "Move an existing appointment to one of the openings you offered. The first call saves nothing and returns the details to read back; the second, after the caller says yes, moves it.", Move),
+        _tool("cancel_appointment", "Cancel an existing appointment. The first call saves nothing and returns the details to read back; the second, after the caller says yes, cancels it.", Cancel),
         _tool("transfer_to_person", "Get a person on the line now. They hear your summary before they are connected.", Transfer),
         _tool("save_callback_details", "After nobody picked up: the number, time and subject for the call back.", CallbackDetails),
         _tool("end_call", "Hang up after you have said goodbye and the caller has nothing else.", EndCall),
@@ -129,6 +130,7 @@ class Desk:
     openings: dict[str, Opening] = field(default_factory=dict)
     appointments: dict[str, Appointment] = field(default_factory=dict)
     read_back: dict[tuple[str, ...], int] = field(default_factory=dict)
+    waiting: str = ""  # what has been read back but not saved: "booked", "moved" or "cancelled"
     unconfirmed: str = ""  # set when a change may or may not have been saved; a person has to look
 
     async def run(self, name: str, raw: dict[str, Any]) -> dict[str, Any]:
@@ -146,7 +148,8 @@ class Desk:
         try:
             return await handler(args)
         except OpeningTaken:
-            return {"error": "that time was just taken", "next": "apologize and offer other times from find_openings"}
+            self.waiting = ""
+            return {"error": "someone else just took that time", "next": "say sorry, call find_openings again and offer other times; no need to transfer"}
         except WriteNotConfirmed:
             self.unconfirmed = name
             log.error("call %s: %s could not be confirmed", self.call_id, name)
@@ -163,19 +166,28 @@ class Desk:
         visit = self.clinic.visit_type(visit_id)
         return visit.label if visit else "visit"
 
-    def _agreed(self, *change: str) -> bool:
-        """True if this exact change was read back in an earlier turn; otherwise note that it is being read back now."""
+    def _first_call(self, done: str, what: str, *change: str) -> dict[str, Any] | None:
+        """None if this exact change was read back in an earlier turn. Otherwise what to read back, with nothing saved."""
         if self.read_back.get(change, self.turn) < self.turn:
-            return True
+            return None
         self.read_back[change] = self.turn
-        return False
+        self.waiting = done
+        return {"status": f"NOT {done} yet", "read_back": what,
+                "next": f"read this back and ask if it is right; after they say yes, call this tool again, and only then is it {done}"}
+
+    def _saved(self, done: str, appointment_id: str, what: str) -> dict[str, Any]:
+        self.waiting = ""
+        self.store.add_change(self.call_id, done, appointment_id, self.clock())
+        return {"status": done, "appointment": what}
 
     async def find_patient(self, a: FindPatient) -> dict[str, Any]:
+        if self.failed_lookups >= MAX_LOOKUPS:
+            return {"error": "no more tries on this call", "next": "transfer with reason identity_problem"}
         found = await self.emr.find_patient(a.first_name, a.last_name, a.date_of_birth)
         if not found:
             self.failed_lookups += 1
             nxt = ("transfer with reason identity_problem" if self.failed_lookups >= 2
-                   else "check the spelling of the name and the date of birth once more; if they have never been here, transfer with reason new_patient")
+                   else "don't transfer yet: ask them to say the name and date of birth again, then try once more")
             return {"found": False, "next": nxt}
         if self.patient and self.patient.id != found.id:
             self.appointments.clear()
@@ -223,11 +235,10 @@ class Desk:
         if not opening:
             return {"error": "that is not one of the openings you offered; use find_openings"}
         what = f"{self._visit(opening.visit_type)} for {self.patient.first_name} {self.patient.last_name} on {self._said(opening.start)} with {opening.clinician}"
-        if not self._agreed("book", self.patient.id, opening.id):
-            return {"status": "not booked yet", "read_back": what, "next": "read this back and ask if it is right; call again after they say yes"}
+        if first := self._first_call("booked", what, self.patient.id, opening.id):
+            return first
         made = await self.emr.book(self.patient.id, opening, re.sub(r"\s+", " ", a.about))
-        self.store.add_change(self.call_id, "booked", made.id, self.clock())
-        return {"status": "booked", "appointment": what}
+        return self._saved("booked", made.id, what)
 
     async def move(self, a: Move) -> dict[str, Any]:
         current, opening = self.appointments.get(a.appointment), self.openings.get(a.opening)
@@ -236,21 +247,19 @@ class Desk:
         if not opening:
             return {"error": "that is not one of the openings you offered; use find_openings"}
         what = f"{self._visit(current.visit_type)} from {self._said(current.start)} to {self._said(opening.start)} with {opening.clinician}"
-        if not self._agreed("move", current.id, opening.id):
-            return {"status": "not moved yet", "read_back": what, "next": "read this back and ask if it is right; call again after they say yes"}
+        if first := self._first_call("moved", what, current.id, opening.id):
+            return first
         moved = await self.emr.reschedule(current, opening)
         self.appointments[a.appointment] = moved
-        self.store.add_change(self.call_id, "moved", moved.id, self.clock())
-        return {"status": "moved", "appointment": what}
+        return self._saved("moved", moved.id, what)
 
     async def cancel(self, a: Cancel) -> dict[str, Any]:
         current = self.appointments.get(a.appointment)
         if not self.patient or not current:
             return {"error": "use list_appointments first and pass one of its ids"}
         what = f"{self._visit(current.visit_type)} on {self._said(current.start)} with {current.clinician}"
-        if not self._agreed("cancel", current.id):
-            return {"status": "not cancelled yet", "read_back": what, "next": "read this back and ask if they want to cancel it; call again after they say yes"}
+        if first := self._first_call("cancelled", what, current.id):
+            return first
         gone = await self.emr.cancel(current, a.why or "cancelled by phone")
         del self.appointments[a.appointment]
-        self.store.add_change(self.call_id, "cancelled", gone.id, self.clock())
-        return {"status": "cancelled", "appointment": what}
+        return self._saved("cancelled", gone.id, what)

@@ -21,7 +21,7 @@ from .build import SetupError, build_emr, build_model
 from .call import Call
 from .config import REASON_LABELS, Clinic, load_clinic
 from .emr.base import EmrError
-from .handoff import Handoffs
+from .handoff import Handoffs, spoken_time
 from .phone.simulated import BEHAVIOURS, SimulatedPhone
 from .store import Store
 
@@ -49,7 +49,8 @@ async def check(clinic: Clinic) -> int:
         try:
             for visit in clinic.visit_types:
                 rows = await emr.openings(visit.id, now, now + timedelta(days=7))
-                print(f"  schedule ({clinic.emr.kind}): {visit.label}: {len(rows)} openings in the next 7 days")
+                first = f"first opening {spoken_time(rows[0].start.astimezone(clinic.tz))}" if rows else "nothing free in the next 7 days"
+                print(f"  schedule ({clinic.emr.kind}): {visit.label}: {first}")
         finally:
             await emr.aclose()
     except (EmrError, SetupError) as exc:

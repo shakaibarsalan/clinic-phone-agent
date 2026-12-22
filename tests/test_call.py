@@ -267,7 +267,8 @@ async def test_reading_the_details_out_and_hearing_yes_is_enough(call_with, fhir
     assert len(await fhir.appointments("pat-thompson", NOW)) == 1 and call.phone.spoken[-1] == "You're booked."
 
 
-@pytest.mark.parametrize("said", ["I have Wednesday at 9:00 or 9:30.", "Shall I book the first one?", "Wednesday at 9:30, is that right?"])
+@pytest.mark.parametrize("said", ["I have Wednesday at 9:00 or 9:30.", "Shall I book the first one?", "Wednesday at 9:30, is that right?",
+                                  "Wednesday at 9:00 with Dr. Shaw, is that right?"])
 async def test_picking_from_a_list_or_hearing_another_time_is_not_a_yes(call_with, fhir, said):
     call = await call_with(*booking(says(said)), uses("book_appointment", opening="T1"), says("Wednesday, January 13 at 9:00 AM?"))
     await call.hear(ASK)

@@ -20,7 +20,7 @@ def test_times_in(text, times):
     "Wednesday, January 13 at 9:00 AM with Dr. Raman. Is that right?", "That's January 13th at nine in the morning, correct?", "So tomorrow at 9 AM?",
 ])
 def test_read_out(text):
-    assert was_read_out(text, WED_9, now=NOW)
+    assert was_read_out(text, WED_9, now=NOW, doctors=("Dr. Priya Raman",))
 
 
 @pytest.mark.parametrize("text", [
@@ -28,6 +28,13 @@ def test_read_out(text):
 ])
 def test_not_read_out(text):
     assert not was_read_out(text, WED_9, now=NOW)
+
+
+def test_naming_another_doctor_is_not_reading_this_one_out():
+    text = "Wednesday at 9:00 AM with Dr. {}, is that right?"
+    assert was_read_out(text.format("Raman"), WED_9, now=NOW, doctors=("Dr. Priya Raman",))
+    assert was_read_out(text.format("Priya Raman"), WED_9, now=NOW, doctors=("Dr. Priya Raman",))
+    assert not was_read_out(text.format("Shaw"), WED_9, now=NOW, doctors=("Dr. Priya Raman",))
 
 
 def test_a_move_may_mention_the_old_time():

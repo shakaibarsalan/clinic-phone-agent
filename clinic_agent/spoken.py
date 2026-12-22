@@ -10,6 +10,7 @@ MINUTES = {"fifteen": 15, "thirty": 30, "forty five": 45, "forty-five": 45}
 AFTER = r"(?=\s*(?:o'?clock|[ap]\.?\s?m\b|in the (?:morning|afternoon)))"
 CLOCK = re.compile(r"\b(\d{1,2}):(\d{2})\b")
 HOUR_ONLY = re.compile(rf"(?<![:\d])(\d{{1,2}}){AFTER}")
+DOCTOR = re.compile(r"\b(?:dr\.?|doctor) (\w+)")
 IN_WORDS = re.compile(rf"\b({'|'.join(HOURS)})(?:\s+({'|'.join(MINUTES)})\b|{AFTER})")
 
 
@@ -26,8 +27,8 @@ def times_in(text: str) -> set[tuple[int, int]]:
     return found | {((HOURS.index(h) + 1) % 12, MINUTES.get(m, 0)) for h, m in IN_WORDS.findall(low)}
 
 
-def was_read_out(text: str, at: datetime, *, now: datetime, others: tuple[datetime, ...] = ()) -> bool:
-    """True if the text says this day and time, and no other time.
+def was_read_out(text: str, at: datetime, *, now: datetime, others: tuple[datetime, ...] = (), doctors: tuple[str, ...] = ()) -> bool:
+    """True if the text says this day and time, no other time, and doesn't name some other doctor.
 
     `others` are times that may be mentioned as well, such as the old time of an
     appointment being moved. Offering two times is not reading one back.
@@ -36,5 +37,6 @@ def was_read_out(text: str, at: datetime, *, now: datetime, others: tuple[dateti
     day = (f"{at:%A}".lower() in low or re.search(rf"\b{at:%B} {at.day}(?!\d)", low, re.I)
            or ("tomorrow" in low and at.date() == now.date() + timedelta(days=1)) or ("today" in low and at.date() == now.date()))
     clock, allowed = (at.hour % 12, at.minute), {(o.hour % 12, o.minute) for o in (at, *others)}
-    said = times_in(low)
-    return bool(day) and clock in said and said <= allowed
+    said, named = times_in(low), set(DOCTOR.findall(low))
+    known = {word for name in doctors for word in name.lower().split()}
+    return bool(day) and clock in said and said <= allowed and named <= known

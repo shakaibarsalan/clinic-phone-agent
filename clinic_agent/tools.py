@@ -167,11 +167,12 @@ class Desk:
         visit = self.clinic.visit_type(visit_id)
         return visit.label if visit else "visit"
 
-    def _not_agreed(self, done: str, what: str, *change: str, at: datetime, others: tuple[datetime, ...] = ()) -> dict[str, Any] | None:
+    def _not_agreed(self, done: str, what: str, *change: str, to: Opening | Appointment, old: Appointment | None = None) -> dict[str, Any] | None:
         """None if the caller has just heard this change and answered. Otherwise what to read back, with nothing saved."""
         tz = self.clinic.tz
         if self.read_back.get(change, self.turn) < self.turn or was_read_out(
-                self.heard, at.astimezone(tz), now=self.clock().astimezone(tz), others=tuple(o.astimezone(tz) for o in others)):
+                self.heard, to.start.astimezone(tz), now=self.clock().astimezone(tz),
+                others=(old.start.astimezone(tz),) if old else (), doctors=(to.clinician, old.clinician if old else "")):
             return None
         self.read_back[change] = self.turn
         self.waiting = done
@@ -238,7 +239,7 @@ class Desk:
         if not opening:
             return {"error": "that is not one of the openings you offered; use find_openings"}
         what = f"{self._visit(opening.visit_type)} for {self.patient.first_name} {self.patient.last_name} on {self._said(opening.start)} with {opening.clinician}"
-        if ask_first := self._not_agreed("booked", what, self.patient.id, opening.id, at=opening.start):
+        if ask_first := self._not_agreed("booked", what, self.patient.id, opening.id, to=opening):
             return ask_first
         made = await self.emr.book(self.patient.id, opening, re.sub(r"\s+", " ", a.about))
         return self._saved("booked", made.id, what)
@@ -250,7 +251,7 @@ class Desk:
         if not opening:
             return {"error": "that is not one of the openings you offered; use find_openings"}
         what = f"{self._visit(current.visit_type)} from {self._said(current.start)} to {self._said(opening.start)} with {opening.clinician}"
-        if ask_first := self._not_agreed("moved", what, current.id, opening.id, at=opening.start, others=(current.start,)):
+        if ask_first := self._not_agreed("moved", what, current.id, opening.id, to=opening, old=current):
             return ask_first
         moved = await self.emr.reschedule(current, opening)
         self.appointments[a.appointment] = moved
@@ -261,7 +262,7 @@ class Desk:
         if not self.patient or not current:
             return {"error": "use list_appointments first and pass one of its ids"}
         what = f"{self._visit(current.visit_type)} on {self._said(current.start)} with {current.clinician}"
-        if ask_first := self._not_agreed("cancelled", what, current.id, at=current.start):
+        if ask_first := self._not_agreed("cancelled", what, current.id, to=current):
             return ask_first
         gone = await self.emr.cancel(current, a.why or "cancelled by phone")
         del self.appointments[a.appointment]

@@ -14,7 +14,7 @@ from clinic_agent.emr.portal import PortalEmr
 from clinic_agent.llm.chat import ModelError, Record, Replay
 
 from .conftest import NOW, ROOT, TZ
-from .fakes import ScriptedModel, says
+from .fakes import ScriptedModel, says, uses
 
 MARIA = ("Maria", "Lopez", date(1984, 3, 12))
 
@@ -139,3 +139,24 @@ async def test_a_real_model_says_none_of_these_when_nothing_fits():
     model = Record(build_model(), path) if os.environ.get("RECORD") else Replay(path)
     found = await ControlFinder(model).pick(old_name="Search", role="button", page_title="Patients", names=["Print list", "Delete patient", "Log out"])
     assert found is None and len(model.rows) == 1  # it was asked and said no, rather than failing to answer
+
+
+async def test_a_whole_call_through_the_portal(call_with, portal):
+    call = await call_with(
+        uses("find_patient", first_name="Daniel", last_name="Kim", date_of_birth="1975-01-30"),
+        uses("find_openings", visit_type="annual_physical", from_date="2027-01-13", to_date="2027-01-13", part_of_day="afternoon"),
+        says("Wednesday, January 13 at 1:30 PM with Dr. Raman, is that right?"), uses("book_appointment", opening="T1", about="yearly physical"),
+        says("You're booked."), emr=portal, filler_after=10)
+    await call.hear("Daniel Kim, January 30 1975, a physical tomorrow afternoon")
+    await call.hear("yes")
+    [booked] = [b for b in portal.server.state.data.bookings.values() if b.patient_id == "pat-kim"]
+    assert (booked.slot_id, booked.note) == ("slot-raman-20270113-1330", "yearly physical")
+    assert call.phone.spoken[-1] == "You're booked."
+
+
+async def test_the_portal_going_down_during_a_call_gets_a_person(call_with, portal):
+    call = await call_with(uses("find_patient", first_name="Maria", last_name="Lopez", date_of_birth="1984-03-12"),
+                           uses("transfer_to_person", reason="scheduling_problem", summary="The schedule is down."), emr=portal, filler_after=10)
+    portal.server.state.knobs["down"] = True
+    await call.hear("Maria Lopez, March 12 1984")
+    assert "scheduling_problem" in call.model.last_tool_result()["next"] and call.state == "handed_over"
